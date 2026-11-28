@@ -57,6 +57,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _root: INode;
 
 	private _parent: ContainerNode | undefined;
+	private _invalidatingProperty: HierarchicalProperty | undefined;
 	private _childNodes: ContainerNode[] = [];
 	private _numChildNodes: number = 0;
 
@@ -602,15 +603,23 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return !this.isInvisible();
 	}
 
-	public get invalid(): boolean {
-		return this._invalid;
+	/**
+	 * The property being invalidated by invalidateHierarchicalProperty(),
+	 * or undefined outside that call. Lets an abstraction tell in
+	 * onInvalidate() what triggered the notify.
+	 */
+	public get invalidatingProperty(): HierarchicalProperty | undefined {
+		return this._invalidatingProperty;
 	}
 
 	public invalidate(): void {
 		if (this._invalid)
 			return;
 
-		this._invalid = true;
+		// A SCENE_POSITION change does not set _invalid, so it does not
+		// block a later same-tick content invalidation.
+		if (this._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
+			this._invalid = true;
 
 		super.invalidate();
 
@@ -762,15 +771,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public invalidateHierarchicalProperty(property: HierarchicalProperty): void {
 
 		const propertyDirty: number = (this._hierarchicalPropsDirty ^ property) & property;
-		if (!propertyDirty) {
-			// The bit means this node has not recomputed since it last
-			// moved, not that it is moving this tick. Still notify this
-			// node's abstractions (pad / PickEntity). The parent is
-			// notified from the originator (the transform listener).
-			if (property !== HierarchicalProperty.SCENE_POSITION)
-				return;
-			super.invalidate();
-		} else {
+		// A set SCENE_POSITION bit means this node has not recomputed since
+		// it last moved, not that it is not moving again, so still invalidate.
+		if (!propertyDirty && property !== HierarchicalProperty.SCENE_POSITION)
+			return;
+
+		// Set before propagating, so a child's invalidate() reaching this
+		// node does not mark it invalid for a move that is only a move.
+		this._invalidatingProperty = property;
+
+		if (propertyDirty) {
 			this._hierarchicalPropsDirty |= propertyDirty;
 
 			for (let i = 0; i < this._childNodes.length; ++i)
@@ -789,20 +799,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 				this.dispatchEvent(this._invalidateMatrix3DEvent
 					|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D)));
 			}
-
-			if (propertyDirty === HierarchicalProperty.SCENE_POSITION) {
-				// Notify abstractions without setting this._invalid, so a later
-				// same-tick content change can still recache. Parent notify is
-				// done by the originator, not from this propagation.
-				super.invalidate();
-			} else {
-				this.invalidate();
-			}
 		}
 
+		this.invalidate();
+
+		this._invalidatingProperty = undefined;
+
 		// A cached owner with a baked-in mask must recache when it moves
-		// relative to that mask, including when an ancestor moved (the
-		// originator listener does not fire on the owner or the mask).
+		// relative to that mask, including when an ancestor moved.
 		// IHP already visits every descendant; only nodes with masks or
 		// mask-owners do any extra work. A shared timeline mask may have
 		// more than one owner.
