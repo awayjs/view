@@ -43,6 +43,11 @@ export enum HierarchicalProperty {
 	SCENE_POSITION = 128,
 
 	/**
+	 * SCENE_TRANSFORM | SCENE_POSITION
+	 */
+	SCENE_TRANSFORM_POSITION = 160,
+
+	/**
 	 *
 	 */
 	ALL = 255,

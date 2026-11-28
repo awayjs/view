@@ -231,7 +231,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public getMatrix3D(): Matrix3D {
-		if (this._hierarchicalPropsDirty & (HierarchicalProperty.SCENE_TRANSFORM | HierarchicalProperty.SCENE_POSITION)) {
+		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 			const container: IContainer = this.container;
 
 			if (!this._transformDisabled) {
@@ -264,7 +264,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 				this._matrix3D.copyFrom(ContainerNode._nullTransform.matrix3D);
 			}
 
-			this._hierarchicalPropsDirty &= ~(HierarchicalProperty.SCENE_TRANSFORM | HierarchicalProperty.SCENE_POSITION);
+			this._hierarchicalPropsDirty &= ~HierarchicalProperty.SCENE_TRANSFORM_POSITION;
 
 			//TODO: refactor controller API
 			if (container['_iController'])
@@ -623,7 +623,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		super.invalidate();
 
-		if (this._parent)
+		// The parent is already propagating this move, so the child's
+		// call back is redundant.
+		if (this._parent && this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
 			this._parent.invalidate();
 	}
 
@@ -792,7 +794,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			if (this._scrollRectNode)
 				this._scrollRectNode.invalidateHierarchicalProperty(property);
 
-			if (property & (HierarchicalProperty.SCENE_TRANSFORM | HierarchicalProperty.SCENE_POSITION)) {
+			if (property & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 				this._positionDirty = true;
 				this._inverseMatrix3DDirty = true;
 
@@ -810,7 +812,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// IHP already visits every descendant; only nodes with masks or
 		// mask-owners do any extra work. A shared timeline mask may have
 		// more than one owner.
-		if (property & (HierarchicalProperty.SCENE_POSITION | HierarchicalProperty.SCENE_TRANSFORM)) {
+		if (property & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 			const container = this.container;
 			if ((property & HierarchicalProperty.SCENE_POSITION)
 				&& (container.mask || (container.timelineMasks && container.timelineMasks.length)))
