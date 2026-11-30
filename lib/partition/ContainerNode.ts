@@ -812,18 +812,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 					|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D)));
 			}
 
-			// cacheAsBitmap / filters on a mask change what getMasks()
-			// returns for the objects it masks, so those nodes must
-			// recompute their cached mask-owner lists.
-			if (property & HierarchicalProperty.MASKS) {
-				const owners = this.container._maskedOwners;
-				if (owners)
-					owners.forEach((owner) => {
-						const nodes = owner._containerNodes;
-						for (const key in nodes)
-							nodes[key].invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
-					});
-			}
 		}
 
 		this.invalidate();
