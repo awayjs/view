@@ -631,8 +631,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		// Listeners (a cache tracking a mask) record this after abstractions
 		// have been notified, while invalidatingProperty is still set.
-		this.dispatchEvent(this._invalidateEvent
-			|| (this._invalidateEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE)));
+		// Use the container's own maskId, not getMaskId(), which inherits
+		// from parents. A content change in a mask's child still reaches
+		// this node via parent.invalidate().
+		if (this.container.maskId != -1)
+			this.dispatchEvent(this._invalidateEvent
+				|| (this._invalidateEvent = new ContainerNodeEvent(ContainerNodeEvent.MASKS_INVALIDATE)));
 	}
 
 	/**
