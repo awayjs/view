@@ -28,7 +28,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
 
-	private _invalidateEvent: ContainerNodeEvent;
+	private _invalidateMaskEvent: ContainerNodeEvent;
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
 
 	private _localView: View | undefined;
@@ -354,6 +354,15 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return this._maskId;
 	}
 
+	/**
+	 * The script mask node, including when it is applied as a bitmap
+	 * mask and therefore omitted from getMasks().
+	 */
+	public getScriptMaskNode(): ContainerNode | undefined {
+		const mask: IContainer | undefined = this.container.mask;
+		return mask ? (<IContainer> this._pool).getNode(mask) : undefined;
+	}
+
 	public getMasks(update: boolean = false): ContainerNode[] {
 		if (!update)
 			return this._masks;
@@ -635,8 +644,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// from parents. A content change in a mask's child still reaches
 		// this node via parent.invalidate().
 		if (this.container.maskId != -1)
-			this.dispatchEvent(this._invalidateEvent
-				|| (this._invalidateEvent = new ContainerNodeEvent(ContainerNodeEvent.MASKS_INVALIDATE)));
+			this.dispatchEvent(this._invalidateMaskEvent
+				|| (this._invalidateMaskEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MASK)));
 	}
 
 	/**

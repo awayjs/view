@@ -6,7 +6,7 @@ export class ContainerNodeEvent extends EventBase {
 	 * Dispatched from a mask node's invalidate() so a cache can recache
 	 * when the mask or its content changes.
 	 */
-	public static MASKS_INVALIDATE: string = 'masksInvalidate';
+	public static INVALIDATE_MASK: string = 'invalidateMask';
 
 	/**
 	 *
