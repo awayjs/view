@@ -387,15 +387,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public getMaskOwners(): ContainerNode[] {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.MASKS) {
 			const masks = this.getMasks(true);
-			// getMasks() omits a script mask that is applied as a bitmap
-			// mask (bitmapMaskNode). container.mask still marks this node
-			// as a mask owner so lookups and recache tests can see it.
-			const hasOwnMask = masks.length > 0 || !!this.container.mask;
 			this._maskOwners = (this._parent?.getMaskOwners() && this.getMaskId() == -1)
-				? hasOwnMask
+				? masks.length
 					? this._parent.getMaskOwners().concat([this])
 					: this._parent.getMaskOwners().concat()
-				: hasOwnMask
+				: masks.length
 					? [this]
 					: null;
 
