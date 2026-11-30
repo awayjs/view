@@ -807,22 +807,77 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._invalidatingProperty = undefined;
 
-		// A cached owner with a baked-in mask must recache when it moves
+		// A cached node with a baked-in mask must recache when it moves
 		// relative to that mask, including when an ancestor moved.
-		// IHP already visits every descendant; only nodes with masks or
-		// mask-owners do any extra work. A shared timeline mask may have
-		// more than one owner.
+		// After clearing invalidatingProperty, a second invalidate()
+		// forces a content recache. That recache is skipped when the
+		// origin of this SCENE_POSITION walk is a common ancestor of
+		// the mask and its owner: nothing moved relative to anything
+		// inside the origin. A mask that moves (or whose ancestor
+		// moved) is not in its owner's subtree, so the mask's
+		// _maskedOwners are invalidated here, including cached
+		// descendants of the owner. A shared mask may have more than
+		// one owner.
 		if (property & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
-			const container = this.container;
+			let origin: ContainerNode = this;
+			for (let n = this.parent; n; n = n.parent) {
+				// Bit test: a parent may be walking SCENE_TRANSFORM_POSITION
+				// or SCENE_TRANSFORM, not only a bare SCENE_POSITION.
+				if (n.invalidatingProperty & HierarchicalProperty.SCENE_TRANSFORM_POSITION)
+					origin = n;
+			}
+
+			const originContains = (node: ContainerNode): boolean => {
+				for (let n: ContainerNode | undefined = node; n; n = n.parent) {
+					if (n === origin)
+						return true;
+				}
+				return false;
+			};
+
 			if ((property & HierarchicalProperty.SCENE_POSITION)
-				&& (container.mask || (container.timelineMasks && container.timelineMasks.length)))
-				this.invalidate();
-			const owners = container._maskedOwners;
+				&& this.getMaskOwners()) {
+				const applied: ContainerNode[] = [];
+				for (let n: ContainerNode | undefined = this; n; n = n.parent) {
+					const masks = n.getMasks();
+					if (masks) {
+						for (let i = 0; i < masks.length; i++)
+							applied.push(masks[i]);
+					}
+				}
+				let skip = applied.length > 0;
+				for (let i = 0; i < applied.length; i++) {
+					if (!originContains(applied[i])) {
+						skip = false;
+						break;
+					}
+				}
+				if (!skip)
+					this.invalidate();
+			}
+
+			const owners = this.container._maskedOwners;
 			if (owners) {
 				owners.forEach((owner) => {
 					const nodes = owner._containerNodes;
-					for (const key in nodes)
-						nodes[key].invalidate();
+					for (const key in nodes) {
+						const node = nodes[key];
+						if (originContains(node))
+							continue;
+						// Always invalidate the owner; a bitmap mask can
+						// leave getMaskOwners() empty on that node. Walk
+						// descendants so a cache more than one level down
+						// still recaches.
+						const visit = (n: ContainerNode, top: boolean): void => {
+							if (top || n.getMaskOwners())
+								n.invalidate();
+							let i = 0;
+							let child: ContainerNode;
+							while ((child = n.getChildAt(i++)))
+								visit(child, false);
+						};
+						visit(node, true);
+					}
 				});
 			}
 		}
