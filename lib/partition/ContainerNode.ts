@@ -35,6 +35,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _pickObject: IContainer
 	private _pickObjectNode: ContainerNode | undefined;
 	private _bitmapMaskNode: ContainerNode | undefined;
+	private _bitmapMaskParent: ContainerNode | undefined;
 	private _scrollRect: Rectangle;
 	private _scrollRectNode: ContainerNode;
 	private _renderToImage: boolean = false;
@@ -56,8 +57,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _maskOwners: ContainerNode[];
 	private _masks: ContainerNode[] = [];
 	private _independentMasks: ContainerNode[] = [];
-	private _recordedBitmapMask: ContainerNode | undefined;
-	private _bitmapMaskedOwners: ContainerNode[] | undefined;
 	private _recacheOnPosition: boolean = false;
 	private _onInvalidateIndependentMask = (_event: ContainerNodeEvent) => {
 		this.dispatchEvent(this._invalidateMaskEvent
@@ -79,8 +78,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	/**
 	 * True when a SCENE_POSITION should recache: an independent stencil
-	 * mask is present, or this node has a bitmap mask.
-	 * Recorded when MASKS is resolved in getMaskOwners().
+	 * mask is present, or this node has a bitmap mask. A bitmap mask is
+	 * often not a display-list descendant, so it does not move with the
+	 * cache. Recorded when MASKS is resolved in getMaskOwners().
 	 */
 	public get recacheOnPosition(): boolean {
 		return this._recacheOnPosition;
@@ -135,12 +135,19 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 			if (this._bitmapMaskNode != bitmapMaskNode) {
 
-				if (this._bitmapMaskNode)
+				if (this._bitmapMaskNode) {
+					if (this._bitmapMaskNode._bitmapMaskParent === this)
+						this._bitmapMaskNode._bitmapMaskParent = undefined;
 					this._bitmapMaskNode.clear();
+				}
 
 				this._bitmapMaskNode = bitmapMaskNode;
+				if (this._bitmapMaskNode)
+					this._bitmapMaskNode._bitmapMaskParent = this;
 			}
 		} else if (this._bitmapMaskNode) {
+			if (this._bitmapMaskNode._bitmapMaskParent === this)
+				this._bitmapMaskNode._bitmapMaskParent = undefined;
 			this._bitmapMaskNode.clear();
 
 			this._bitmapMaskNode = undefined;
@@ -412,9 +419,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 					? [this]
 					: null;
 
-			// Record independent stencil masks and a bitmap-mask flag
-			// while the tree state is current. Independent masks are
-			// not descendants of this node and do not move with it.
+			// Record independent stencil masks while the tree state
+			// is current. Independent masks are not descendants of
+			// this node and do not move with it.
 			this._clearMaskRecords();
 			const next: ContainerNode[] = [];
 			const owners = this._maskOwners;
@@ -430,17 +437,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 			for (let i = 0; i < next.length; i++)
 				next[i].addEventListener(ContainerNodeEvent.INVALIDATE_MASK, this._onInvalidateIndependentMask);
 			this._independentMasks = next;
-
-			// A bitmap mask is omitted from getMasks(). Record the
-			// owner on that node so its invalidate() can signal this
-			// node, and recache this cache on SCENE_POSITION.
-			if (this._bitmapMaskNode) {
-				this._recordedBitmapMask = this._bitmapMaskNode;
-				const list = this._bitmapMaskNode._bitmapMaskedOwners
-					|| (this._bitmapMaskNode._bitmapMaskedOwners = []);
-				if (list.indexOf(this) === -1)
-					list.push(this);
-			}
 			this._recacheOnPosition = next.length > 0 || !!this._bitmapMaskNode;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.MASKS;
@@ -454,24 +450,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 		for (let i = 0; i < prev.length; i++)
 			prev[i].removeEventListener(ContainerNodeEvent.INVALIDATE_MASK, this._onInvalidateIndependentMask);
 		this._independentMasks = [];
-
-		if (this._recordedBitmapMask) {
-			const list = this._recordedBitmapMask._bitmapMaskedOwners;
-			if (list) {
-				const i = list.indexOf(this);
-				if (i != -1)
-					list.splice(i, 1);
-			}
-			this._recordedBitmapMask = undefined;
-		}
 		this._recacheOnPosition = false;
 	}
 
-	private _invalidateRecordedMaskOwners(bitmapOwners: ContainerNode[] | undefined): void {
-		if (bitmapOwners) {
-			for (let i = 0; i < bitmapOwners.length; i++)
-				bitmapOwners[i].invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
-		}
+	private _invalidateRecordedMaskOwners(): void {
 		const container = this.container;
 		if (container)
 			container.invalidateMaskOwners();
@@ -614,9 +596,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._clearMaskRecords();
-		const bitmapOwnersOnClear = this._bitmapMaskedOwners;
-		this._bitmapMaskedOwners = undefined;
-		this._invalidateRecordedMaskOwners(bitmapOwnersOnClear);
+		this._invalidateRecordedMaskOwners();
+		if (this._bitmapMaskParent) {
+			const owner = this._bitmapMaskParent;
+			this._bitmapMaskParent = undefined;
+			if (owner !== this._parent)
+				owner.invalidate();
+		}
 
 		// for (let i: number = 0; i < this._masks.length; i++)
 		// 	this._masks[i].onClear();
@@ -661,9 +647,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._clearMaskRecords();
-		const bitmapOwners = this._bitmapMaskedOwners;
-		this._bitmapMaskedOwners = undefined;
-		this._invalidateRecordedMaskOwners(bitmapOwners);
+		this._invalidateRecordedMaskOwners();
+		if (this._bitmapMaskParent) {
+			const owner = this._bitmapMaskParent;
+			this._bitmapMaskParent = undefined;
+			if (owner !== this._parent)
+				owner.invalidate();
+		}
 
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
@@ -713,6 +703,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this._parent && this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
 			this._parent.invalidate();
 
+		// A bitmap mask blends into one layer cache, which may not be its
+		// display-list parent. Notify that cache the same way a child does.
+		if (this._bitmapMaskParent
+			&& this._bitmapMaskParent !== this._parent
+			&& this._bitmapMaskParent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
+			this._bitmapMaskParent.invalidate();
+
 		// Listeners (a cache tracking a mask) record this after abstractions
 		// have been notified, while invalidatingProperty is still set.
 		// Use the container's own maskId, not getMaskId(), which inherits
@@ -721,17 +718,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this.container.maskId != -1)
 			this.dispatchEvent(this._invalidateMaskEvent
 				|| (this._invalidateMaskEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MASK)));
-
-		// Owners that apply this node as a bitmap mask recorded
-		// themselves when MASKS was resolved.
-		const bitmapOwners = this._bitmapMaskedOwners;
-		if (bitmapOwners) {
-			for (let i = 0; i < bitmapOwners.length; i++) {
-				const owner = bitmapOwners[i];
-				owner.dispatchEvent(owner._invalidateMaskEvent
-					|| (owner._invalidateMaskEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MASK)));
-			}
-		}
 	}
 
 	/**
@@ -918,14 +904,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {
-		const bitmapOwners = this._bitmapMaskedOwners;
-
 		if (this._parent)
 			this.clear();
 
 		this._parent = parent;
 
 		this.invalidateHierarchicalProperty(HierarchicalProperty.ALL);
-		this._invalidateRecordedMaskOwners(bitmapOwners);
+		this._invalidateRecordedMaskOwners();
 	}
 }
