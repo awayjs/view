@@ -28,6 +28,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
 
+	private _invalidateEvent: ContainerNodeEvent;
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
 
 	private _localView: View | undefined;
@@ -632,55 +633,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this._parent && this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
 			this._parent.invalidate();
 
-		// A mask that moves (or whose ancestor moved) is not in its
-		// owner's subtree, so the owner's cache does not hear this
-		// walk. Notify those owners, including cached descendants.
-		// Skip owners that sit under the origin of this walk: nothing
-		// moved relative to anything inside that origin.
-		if (this._invalidatingProperty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
-			const owners = this.container._maskedOwners;
-			if (owners) {
-				let origin: ContainerNode = this;
-				for (let n = this.parent; n; n = n.parent) {
-					if (n.invalidatingProperty & HierarchicalProperty.SCENE_TRANSFORM_POSITION)
-						origin = n;
-				}
-				const originContains = (node: ContainerNode): boolean => {
-					for (let n: ContainerNode | undefined = node; n; n = n.parent) {
-						if (n === origin)
-							return true;
-					}
-					return false;
-				};
-				owners.forEach((owner) => {
-					const nodes = owner._containerNodes;
-					// A filtered owner also has a local-view node whose
-					// parent chain does not include the scene origin.
-					// If any node of this owner sits under the origin,
-					// the owner moved with the origin; skip all of them.
-					let underOrigin = false;
-					for (const key in nodes) {
-						if (originContains(nodes[key])) {
-							underOrigin = true;
-							break;
-						}
-					}
-					if (underOrigin)
-						return;
-					for (const key in nodes) {
-						const visit = (n: ContainerNode): void => {
-							if (n.getMaskOwners())
-								n.invalidate();
-							let i = 0;
-							let child: ContainerNode;
-							while ((child = n.getChildAt(i++)))
-								visit(child);
-						};
-						visit(nodes[key]);
-					}
-				});
-			}
-		}
+		// Listeners (a cache tracking a mask) record this after abstractions
+		// have been notified, while invalidatingProperty is still set.
+		this.dispatchEvent(this._invalidateEvent
+			|| (this._invalidateEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE)));
 	}
 
 	/**
