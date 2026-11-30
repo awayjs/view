@@ -467,6 +467,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._recacheOnPosition = false;
 	}
 
+	private _invalidateRecordedMaskOwners(bitmapOwners: ContainerNode[] | undefined): void {
+		if (bitmapOwners) {
+			for (let i = 0; i < bitmapOwners.length; i++)
+				bitmapOwners[i].invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
+		}
+		const container = this.container;
+		if (container)
+			container.invalidateMaskOwners();
+	}
+
 	/**
 	 * Converts the `point` object from the Stage(global) coordinates to the
 	 * display object's(local) coordinates.
@@ -604,7 +614,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._clearMaskRecords();
+		const bitmapOwnersOnClear = this._bitmapMaskedOwners;
 		this._bitmapMaskedOwners = undefined;
+		this._invalidateRecordedMaskOwners(bitmapOwnersOnClear);
 
 		// for (let i: number = 0; i < this._masks.length; i++)
 		// 	this._masks[i].onClear();
@@ -649,7 +661,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._clearMaskRecords();
+		const bitmapOwners = this._bitmapMaskedOwners;
 		this._bitmapMaskedOwners = undefined;
+		this._invalidateRecordedMaskOwners(bitmapOwners);
 
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
@@ -904,6 +918,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {
+		const bitmapOwners = this._bitmapMaskedOwners;
 
 		if (this._parent)
 			this.clear();
@@ -911,5 +926,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._parent = parent;
 
 		this.invalidateHierarchicalProperty(HierarchicalProperty.ALL);
+		this._invalidateRecordedMaskOwners(bitmapOwners);
 	}
 }

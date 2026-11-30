@@ -56,6 +56,8 @@ export interface IContainer extends IAsset, IAbstractionPool
 
 	timelineMasks: IContainer[] | undefined;
 
+	invalidateMaskOwners(): void;
+
 	blendMode: BlendMode;
 
 	alignmentMode: AlignmentMode;
