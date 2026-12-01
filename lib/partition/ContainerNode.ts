@@ -576,7 +576,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._recacheOnPosition = false;
-		this._invalidateAppliedMaskOwners();
 
 		// for (let i: number = 0; i < this._masks.length; i++)
 		// 	this._masks[i].onClear();
