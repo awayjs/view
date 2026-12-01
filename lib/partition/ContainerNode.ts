@@ -54,6 +54,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _mouseChildrenDisabled: boolean;
 	private _maskOwners: ContainerNode[];
 	private _masks: ContainerNode[] = [];
+	private _recacheOnPosition: boolean = false;
 	private _root: INode;
 
 	private _parent: ContainerNode | undefined;
@@ -66,6 +67,15 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	public get parent(): ContainerNode | undefined {
 		return this._parent;
+	}
+
+	/**
+	 * True when a SCENE_POSITION should recache: an independent stencil
+	 * mask (not a descendant of this node) is present. Recorded when
+	 * MASKS is resolved in getMaskOwners().
+	 */
+	public get recacheOnPosition(): boolean {
+		return this._recacheOnPosition;
 	}
 
 	public get container(): IContainer {
@@ -394,10 +404,39 @@ export class ContainerNode extends AbstractionBase implements INode {
 					? [this]
 					: null;
 
+			let recache = false;
+			const chain = this._maskOwners;
+			if (chain) {
+				for (let i = 0; i < chain.length; i++) {
+					const list = chain[i].getMasks();
+					for (let j = 0; j < list.length; j++) {
+						if (!list[j].isDescendant(this)) {
+							recache = true;
+							break;
+						}
+					}
+					if (recache)
+						break;
+				}
+			}
+			this._recacheOnPosition = recache;
+
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.MASKS;
 		}
 
 		return this._maskOwners;
+	}
+
+	private _invalidateAppliedMaskOwners(): void {
+		const owners = this.container._maskOwners;
+		if (!owners)
+			return;
+		owners.forEach((asset) => {
+			const owner = asset._containerNodes[this._pool.id];
+			if (!owner || this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION && this.isDescendant(owner))
+				return;
+			owner.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
+		});
 	}
 
 	/**
@@ -536,6 +575,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._localView = null;
 
 		this._maskOwners = null;
+		this._recacheOnPosition = false;
 
 		// for (let i: number = 0; i < this._masks.length; i++)
 		// 	this._masks[i].onClear();
@@ -576,9 +616,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public clear(): void {
-		super.clear();
-
 		this._maskOwners = null;
+		this._recacheOnPosition = false;
+		// Owners must be notified while this node's abstractions are
+		// still intact; after super.clear() a MASKS invalidation can
+		// re-enter a half-cleared renderer.
+		this._invalidateAppliedMaskOwners();
+
+		super.clear();
 
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
@@ -627,6 +672,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// call back is redundant.
 		if (this._parent && this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
 			this._parent.invalidate();
+
+		// A MASKS change doesn't change a mask's shape or position, so
+		// owners don't need re-dirtying.
+		if (this._invalidatingProperty !== HierarchicalProperty.MASKS)
+			this._invalidateAppliedMaskOwners();
 	}
 
 	/**
@@ -806,26 +856,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this.invalidate();
 
 		this._invalidatingProperty = undefined;
-
-		// A cached owner with a baked-in mask must recache when it moves
-		// relative to that mask, including when an ancestor moved.
-		// IHP already visits every descendant; only nodes with masks or
-		// mask-owners do any extra work. A shared timeline mask may have
-		// more than one owner.
-		if (property & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
-			const container = this.container;
-			if ((property & HierarchicalProperty.SCENE_POSITION)
-				&& (container.mask || (container.timelineMasks && container.timelineMasks.length)))
-				this.invalidate();
-			const owners = container._maskedOwners;
-			if (owners) {
-				owners.forEach((owner) => {
-					const nodes = owner._containerNodes;
-					for (const key in nodes)
-						nodes[key].invalidate();
-				});
-			}
-		}
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {
