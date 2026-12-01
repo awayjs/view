@@ -431,12 +431,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const owners = this.container.maskOwners;
 		if (!owners)
 			return;
-		for (let i = 0; i < owners.length; i++) {
-			const owner = (<IContainer> this._pool).getNode(owners[i]);
-			if (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION && this.isDescendant(owner))
-				continue;
+		owners.forEach((asset) => {
+			const owner = asset._containerNodes[this._pool.id];
+			if (!owner || this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION && this.isDescendant(owner))
+				return;
 			owner.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
-		}
+		});
 	}
 
 	/**
