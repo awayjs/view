@@ -55,6 +55,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _maskOwners: ContainerNode[];
 	private _masks: ContainerNode[] = [];
 	private _recacheOnPosition: boolean = false;
+	private _recacheOnPositionDirty: boolean = true;
 	private _root: INode;
 
 	private _parent: ContainerNode | undefined;
@@ -71,10 +72,29 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	/**
 	 * True when a SCENE_POSITION should recache: an independent stencil
-	 * mask (not a descendant of this node) is present. Recorded when
-	 * MASKS is resolved in getMaskOwners().
+	 * mask (not a descendant of this node) is present. Computed when a
+	 * CacheRenderer requests it; MASKS invalidation only sets a dirty flag.
 	 */
 	public get recacheOnPosition(): boolean {
+		if (this._recacheOnPositionDirty) {
+			const chain = this.getMaskOwners();
+			let recache = false;
+			if (chain) {
+				for (let i = 0; i < chain.length; i++) {
+					const list = chain[i].getMasks();
+					for (let j = 0; j < list.length; j++) {
+						if (!list[j].isDescendant(this)) {
+							recache = true;
+							break;
+						}
+					}
+					if (recache)
+						break;
+				}
+			}
+			this._recacheOnPosition = recache;
+			this._recacheOnPositionDirty = false;
+		}
 		return this._recacheOnPosition;
 	}
 
@@ -404,22 +424,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 					? [this]
 					: null;
 
-			let recache = false;
-			const chain = this._maskOwners;
-			if (chain) {
-				for (let i = 0; i < chain.length; i++) {
-					const list = chain[i].getMasks();
-					for (let j = 0; j < list.length; j++) {
-						if (!list[j].isDescendant(this)) {
-							recache = true;
-							break;
-						}
-					}
-					if (recache)
-						break;
-				}
-			}
-			this._recacheOnPosition = recache;
+			this._recacheOnPositionDirty = true;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.MASKS;
 		}
@@ -539,6 +544,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		container._containerNodes[root.id] = this;
 
 		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
+		this._recacheOnPositionDirty = true;
+		this._recacheOnPosition = false;
 	}
 
 	public getLocalView(stage: Stage): View {
@@ -576,6 +583,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._recacheOnPosition = false;
+		this._recacheOnPositionDirty = false;
 
 		// for (let i: number = 0; i < this._masks.length; i++)
 		// 	this._masks[i].onClear();
@@ -618,6 +626,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public clear(): void {
 		this._maskOwners = null;
 		this._recacheOnPosition = false;
+		this._recacheOnPositionDirty = false;
 		// Owners must be notified while this node's abstractions are
 		// still intact; after super.clear() a MASKS invalidation can
 		// re-enter a half-cleared renderer.
@@ -834,6 +843,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		if (propertyDirty) {
 			this._hierarchicalPropsDirty |= propertyDirty;
+
+			if (propertyDirty & HierarchicalProperty.MASKS)
+				this._recacheOnPositionDirty = true;
 
 			for (let i = 0; i < this._childNodes.length; ++i)
 				this._childNodes[i].invalidateHierarchicalProperty(property);
