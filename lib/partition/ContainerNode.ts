@@ -671,12 +671,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this._parent && this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
 			this._parent.invalidate();
 
-		// A mask root reached by invalidate() (its own, or a child's
-		// via parent.invalidate()) dirties MASKS on the applied owners.
-		// Skip a MASKS propagation that already came from a parent.
-		if (!(this._invalidatingProperty === HierarchicalProperty.MASKS
-			&& this._parent
-			&& this._parent._invalidatingProperty === HierarchicalProperty.MASKS))
+		// A MASKS change doesn't change a mask's shape or position, so
+		// owners don't need re-dirtying.
+		if (this._invalidatingProperty !== HierarchicalProperty.MASKS)
 			this._invalidateAppliedMaskOwners();
 	}
 
