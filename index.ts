@@ -9,6 +9,7 @@ export {_IPick_PickableClass} from "./lib/base/_IPick_PickableClass";
 export {_Pick_PickableBase} from "./lib/base/_Pick_PickableBase";
 export {IEntity} from "./lib/base/IEntity";
 export {IContainer} from "./lib/base/IContainer";
+export {INodePool} from "./lib/base/INodePool";
 export {ITabContainer} from "./lib/base/ITabContainer";
 export {HierarchicalProperty} from "./lib/base/HierarchicalProperty";
 export {OrientationMode} from "./lib/base/OrientationMode";

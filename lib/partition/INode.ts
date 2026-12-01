@@ -17,6 +17,8 @@ export interface INode extends IAbstraction
 {
 	readonly root: INode;
 
+	readonly globalRoot: INode;
+
 	//bounds:BoundingVolumeBase;
 
 	//pickObject: IEntity;
