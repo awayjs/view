@@ -61,8 +61,7 @@ export interface IContainer extends IAsset, IAbstractionPool
 	// Named separately from ContainerNode._maskOwners (ancestor nodes
 	// whose masks apply to this node). WeakAssetSet so a disposed owner
 	// can be collected.
-	_maskedOwners: WeakAssetSet<IContainer> | undefined;
-	readonly maskOwners: WeakAssetSet<IContainer> | undefined;
+	_maskOwners: WeakAssetSet<IContainer> | undefined;
 
 	blendMode: BlendMode;
 

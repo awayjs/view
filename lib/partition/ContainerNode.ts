@@ -428,7 +428,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	private _invalidateAppliedMaskOwners(): void {
-		const owners = this.container.maskOwners;
+		const owners = this.container._maskOwners;
 		if (!owners)
 			return;
 		owners.forEach((asset) => {
