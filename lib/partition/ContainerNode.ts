@@ -73,11 +73,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 	/**
 	 * True when a SCENE_POSITION should recache: an independent stencil
 	 * mask (not a descendant of this node) is present. Computed when a
-	 * CacheRenderer requests it; MASKS invalidation only sets a dirty flag.
+	 * CacheRenderer requests it. getMaskOwners() sets a dirty flag when
+	 * it rebuilds the chain; this getter calls it first so a pending
+	 * MASKS rebuild is picked up.
 	 */
 	public get recacheOnPosition(): boolean {
+		const chain = this.getMaskOwners();
 		if (this._recacheOnPositionDirty) {
-			const chain = this.getMaskOwners();
 			let recache = false;
 			if (chain) {
 				for (let i = 0; i < chain.length; i++) {
@@ -544,8 +546,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		container._containerNodes[root.id] = this;
 
 		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
-		this._recacheOnPositionDirty = true;
-		this._recacheOnPosition = false;
 	}
 
 	public getLocalView(stage: Stage): View {
@@ -583,7 +583,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._recacheOnPosition = false;
-		this._recacheOnPositionDirty = false;
+		this._recacheOnPositionDirty = true;
 
 		// for (let i: number = 0; i < this._masks.length; i++)
 		// 	this._masks[i].onClear();
@@ -626,7 +626,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public clear(): void {
 		this._maskOwners = null;
 		this._recacheOnPosition = false;
-		this._recacheOnPositionDirty = false;
+		this._recacheOnPositionDirty = true;
 		// Owners must be notified while this node's abstractions are
 		// still intact; after super.clear() a MASKS invalidation can
 		// re-enter a half-cleared renderer.
@@ -843,9 +843,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		if (propertyDirty) {
 			this._hierarchicalPropsDirty |= propertyDirty;
-
-			if (propertyDirty & HierarchicalProperty.MASKS)
-				this._recacheOnPositionDirty = true;
 
 			for (let i = 0; i < this._childNodes.length; ++i)
 				this._childNodes[i].invalidateHierarchicalProperty(property);
