@@ -616,11 +616,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public clear(): void {
-		super.clear();
-
 		this._maskOwners = null;
 		this._recacheOnPosition = false;
+		// Owners must be notified while this node's abstractions are
+		// still intact; after super.clear() a MASKS invalidation can
+		// re-enter a half-cleared renderer.
 		this._invalidateAppliedMaskOwners();
+
+		super.clear();
 
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
