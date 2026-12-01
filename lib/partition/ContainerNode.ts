@@ -408,12 +408,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 					? [this]
 					: null;
 
-			// Record this node on each of its stencil masks, and
-			// whether a SCENE_POSITION should recache (an independent
-			// stencil is present).
+			// Record this node on each of its stencil masks and, when
+			// present, its bitmap mask. recacheOnPosition stays a
+			// stencil-only decision (an independent stencil is present).
 			this._clearMaskRecords();
 			for (let i = 0; i < masks.length; i++)
 				this._recordMask(masks[i]);
+			if (this._bitmapMaskNode)
+				this._recordMask(this._bitmapMaskNode);
 
 			let recache = false;
 			const chain = this._maskOwnerChain;
