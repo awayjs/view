@@ -73,13 +73,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 	/**
 	 * True when a SCENE_POSITION should recache: an independent stencil
 	 * mask (not a descendant of this node) is present. Computed when a
-	 * CacheRenderer requests it. getMaskOwners() sets a dirty flag when
-	 * it rebuilds the chain; this getter calls it first so a pending
-	 * MASKS rebuild is picked up.
+	 * CacheRenderer requests it. The dirty flag is set when getMaskOwners
+	 * rebuilds the chain, and on recycle. The getter calls getMaskOwners
+	 * only when that flag is set, so a read during IHP does not rebuild
+	 * or clear MASKS mid-notify.
 	 */
 	public get recacheOnPosition(): boolean {
-		const chain = this.getMaskOwners();
 		if (this._recacheOnPositionDirty) {
+			const chain = this.getMaskOwners();
 			let recache = false;
 			if (chain) {
 				for (let i = 0; i < chain.length; i++) {
