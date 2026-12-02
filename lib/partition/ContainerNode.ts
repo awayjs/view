@@ -566,8 +566,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._localNode.globalRoot = this.root;
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
-			if (this._localNode !== this)
-				this._localNode.setParent(this);
+			this._localNode.setParent(this);
 		}
 
 		return this._localNode;
