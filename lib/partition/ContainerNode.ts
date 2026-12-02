@@ -21,7 +21,7 @@ import { AlignmentMode } from '../base/AlignmentMode';
 import { OrientationMode } from '../base/OrientationMode';
 import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
 import { View } from '../View';
-import { Partition } from './Partition';
+import { PartitionNode } from './PartitionNode';
 
 export class ContainerNode extends AbstractionBase implements INode {
 
@@ -85,7 +85,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObject = container.pickObject;
 
 			if (this._pickObject) {
-				this._pickObjectNode = (<Partition> this._pool).getNode(this._pickObject);
+				this._pickObjectNode = (<PartitionNode> this._pool).getNode(this._pickObject);
 
 				if (this._pickObject.pickObjectFromTimeline)
 					this._pickObjectNode.setParent(this);
@@ -122,14 +122,15 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		// A bitmap mask is a mask that itself renders to an image.
 		// When maskDisabled (a cache local root), take the node from the
-		// outer pool so it is the parented scene node with an absolute
-		// matrix. The local pool would create an unparented node whose
-		// matrix is only the mask's local one, baking it in the wrong space.
+		// outer PartitionNode so it is the parented scene node with an
+		// absolute matrix. The local PartitionNode would create an
+		// unparented node whose matrix is only the mask's local one,
+		// baking it in the wrong space.
 		if (mask && this.renderToImage && ContainerNode._containerRendersToImage(mask)) {
-			const pool: Partition = (this.maskDisabled && this._parent)
-				? <Partition> this._parent._pool
-				: <Partition> this._pool;
-			const node: ContainerNode = pool.getNode(mask);
+			const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
+				? <PartitionNode> this._parent._pool
+				: <PartitionNode> this._pool;
+			const node: ContainerNode = partitionNode.getNode(mask);
 
 			this._bitmapMaskNode = node.renderToImage ? node : undefined;
 		} else if (this._bitmapMaskNode) {
@@ -147,7 +148,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._scrollRect = scrollRect;
 
 			if (this._scrollRect) {
-				this._scrollRectNode = (<Partition> this._pool).getNode(container.getScrollRectPrimitive());
+				this._scrollRectNode = (<PartitionNode> this._pool).getNode(container.getScrollRectPrimitive());
 
 				//this._scrollRectNode.container.scrollRect = this._scrollRect;
 				this._scrollRectNode.setParent(this);
@@ -164,8 +165,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return false;
 	}
 
-	public get partition(): Partition {
-		return <Partition> this._pool;
+	public get partition(): PartitionNode {
+		return <PartitionNode> this._pool;
 	}
 
 	public getScale9Container(): IContainer {
@@ -354,25 +355,25 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const container: IContainer = this.container;
 		const scriptMask: IContainer | undefined = this.bitmapMaskNode ? undefined : container.mask;
 		const timelineMasks: IContainer[] | undefined = container.timelineMasks;
-		// When maskDisabled, take mask nodes from the outer pool so a
-		// mask outside the cache is the parented scene node with an
+		// When maskDisabled, take mask nodes from the outer PartitionNode
+		// so a mask outside the cache is the parented scene node with an
 		// absolute matrix.
-		const pool: Partition = (this.maskDisabled && this._parent)
-			? <Partition> this._parent._pool
-			: <Partition> this._pool;
+		const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
+			? <PartitionNode> this._parent._pool
+			: <PartitionNode> this._pool;
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = pool.getNode(timelineMasks[i]);
+				this._masks[i] = partitionNode.getNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
-				this._masks.push(pool.getNode(scriptMask));
+				this._masks.push(partitionNode.getNode(scriptMask));
 
 		} else if (scriptMask) {
-			this._masks = [pool.getNode(scriptMask)];
+			this._masks = [partitionNode.getNode(scriptMask)];
 		} else {
 			this._masks.length = 0;
 		}
@@ -535,7 +536,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return null;
 	}
 
-	public init(container: IContainer, partition: Partition) {
+	public init(container: IContainer, partition: PartitionNode) {
 		super.init(container, partition, true);
 
 		if (container == partition.root)
@@ -575,15 +576,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	public getLocalNode(): ContainerNode {
 		if (!this._localNode) {
-			const partition = <Partition> this._pool;
+			const partitionNode = <PartitionNode> this._pool;
 			const container = this.container;
-			const local = partition.pool.getPartition(container);
+			const local = partitionNode.partition.getNode(container);
 
 			this._localNode = local.getNode(container);
 
-			// The local partition abstracts the cache owner, so creating its
-			// node above sets rootNode to that node. Point it at the scene root.
-			local.rootNode = partition.rootNode;
+			// The local PartitionNode abstracts the cache owner, so creating
+			// its node above sets rootNode to that node. Point it at the
+			// scene root.
+			local.rootNode = partitionNode.rootNode;
 
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
@@ -836,7 +838,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
-		const node = (<Partition> this._pool).getNode(entity);
+		const node = (<PartitionNode> this._pool).getNode(entity);
 
 		node.setParent(this);
 

@@ -28,7 +28,7 @@ export {INode} from "./lib/partition/INode";
 export {IPartitionTraverser} from "./lib/partition/IPartitionTraverser";
 export {ContainerNode} from "./lib/partition/ContainerNode";
 export {Partition} from "./lib/partition/Partition";
-export {PartitionPool} from "./lib/partition/PartitionPool";
+export {PartitionNode} from "./lib/partition/PartitionNode";
 
 export {PickingCollision} from "./lib/pick/PickingCollision";
 export {RaycastPicker} from "./lib/pick/RaycastPicker";
