@@ -240,12 +240,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public getMatrix3D(): Matrix3D {
-		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM) {
+		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 			const container: IContainer = this.container;
 
 			this._matrix3D.copyFrom(this.transformDisabled? ContainerNode.nullMatrix3D : container.transform.matrix3D);
 
-			if (container._registrationMatrix3D) {
+			if (container._registrationMatrix3D && !this.transformDisabled) {
 
 				this._matrix3D.prepend(container._registrationMatrix3D);
 
@@ -366,19 +366,22 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const container: IContainer = this.container;
 		const scriptMask: IContainer | undefined = this.bitmapMaskNode ? undefined : container.mask;
 		const timelineMasks: IContainer[] | undefined = container.timelineMasks;
+		const pool: IContainer = (this.maskDisabled && this._parent)
+			? <IContainer> this._parent._pool
+			: <IContainer> this._pool;
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = (<IContainer> this._pool).getNode(timelineMasks[i]);
+				this._masks[i] = pool.getNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
-				this._masks.push((<IContainer> this._pool).getNode(scriptMask));
+				this._masks.push(pool.getNode(scriptMask));
 
 		} else if (scriptMask) {
-			this._masks = [(<IContainer> this._pool).getNode(scriptMask)];
+			this._masks = [pool.getNode(scriptMask)];
 		} else {
 			this._masks.length = 0;
 		}
@@ -563,7 +566,17 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public getLocalNode(): ContainerNode {
 		if (!this._localNode) {
 			this._localNode = this.container.getNode(this.container);
-			this._localNode.globalRoot = this.root;
+			const gRoot = this.globalRoot.globalRoot;
+			this._localNode.globalRoot = gRoot;
+			const stack: ContainerNode[] = [this._localNode];
+			while (stack.length) {
+				const n = stack.pop();
+				for (let i = 0; i < n._numChildNodes; i++) {
+					const c = n._childNodes[i];
+					c.globalRoot = gRoot;
+					stack.push(c);
+				}
+			}
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
 			this._localNode.setParent(this);
@@ -720,6 +733,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 				owner.invalidate();
 			else
 				owner.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
+			if (owner._localNode && owner._localNode !== owner
+				&& this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION)
+				owner._localNode.invalidate();
 		});
 	}
 
@@ -796,6 +812,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const node = (<IContainer> this._pool).getNode(entity);
 
 		node.setParent(this);
+		node.globalRoot = this.globalRoot;
 
 		if (index == this._numChildNodes)
 			this._childNodes.push(node);
