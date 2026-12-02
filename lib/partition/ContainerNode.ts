@@ -27,15 +27,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private static _nullTransform: Transform = new Transform();
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
+	public static nullMatrix3D = new Matrix3D();
 
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
 	private _invalidateColorTransformEvent: ContainerNodeEvent;
 
 	private _localView: View | undefined;
 	private _localNode: ContainerNode;
-	private _pickObject: IContainer
-	private _pickObjectNode: ContainerNode | undefined;
+	private _pickObject: IContainer;
 	private _bitmapMaskNode: ContainerNode | undefined;
+	private _pickObjectNode: ContainerNode | undefined;
 	private _scrollRect: Rectangle;
 	private _scrollRectNode: ContainerNode;
 	private _renderToImage: boolean = false;
@@ -49,7 +50,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _inverseMatrix3D: Matrix3D;
 	private _inverseMatrix3DDirty: boolean = true;
 	private _orientationMatrix: Matrix3D;
-	private _transformDisabled: boolean = false;
+	public transformDisabled: boolean = false;
 	public maskDisabled: boolean = false;
 
 	private _invisible: boolean;
@@ -166,17 +167,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return false;
 	}
 
-	public set transformDisabled(value: boolean) {
-		if (this._transformDisabled == value)
-			return;
-
-		this._transformDisabled = value;
-	}
-
-	public get transformDisabled(): boolean {
-		return this._transformDisabled;
-	}
-
 	public get poolId(): number {
 		return this._pool.id;
 	}
@@ -250,45 +240,34 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public getMatrix3D(): Matrix3D {
-		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
+		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM) {
 			const container: IContainer = this.container;
 
-			// A cache local root is parented to the outer scene node of the
-			// same container. That parent already holds the absolute matrix;
-			// do not compose the container transform again. The CacheRenderer
-			// view's inverted projection (see RendererBase._initRender) maps
-			// these absolute values into cache space, as on current dev.
-			if (this._parent && this._parent.container === container) {
-				this._matrix3D.copyFrom(this._parent.getMatrix3D());
-			} else if (!this._transformDisabled) {
-				this._matrix3D.copyFrom(container.transform.matrix3D);
+			this._matrix3D.copyFrom(this.transformDisabled? ContainerNode.nullMatrix3D : container.transform.matrix3D);
 
-				if (container._registrationMatrix3D) {
+			if (container._registrationMatrix3D) {
 
-					this._matrix3D.prepend(container._registrationMatrix3D);
+				this._matrix3D.prepend(container._registrationMatrix3D);
 
-					if (container.alignmentMode != AlignmentMode.REGISTRATION_POINT) {
-						this._matrix3D.appendTranslation(
-							-container._registrationMatrix3D._rawData[12] * container.transform.scale.x,
-							-container._registrationMatrix3D._rawData[13] * container.transform.scale.y,
-							-container._registrationMatrix3D._rawData[14] * container.transform.scale.z);
-					}
+				if (container.alignmentMode != AlignmentMode.REGISTRATION_POINT) {
+					this._matrix3D.appendTranslation(
+						-container._registrationMatrix3D._rawData[12] * container.transform.scale.x,
+						-container._registrationMatrix3D._rawData[13] * container.transform.scale.y,
+						-container._registrationMatrix3D._rawData[14] * container.transform.scale.z);
 				}
-
-				if (this._parent)
-					this._matrix3D.append(this._parent.getMatrix3D());
-
-				// scrollRect-masks are childs of the object that have the scrollRect applied
-				// to support scrolling we need to:
-				// 		- move objects with scrollRect by negative scrollRect position
-				// 		- move scrollRect-masks by positive scrollRect position
-
-				if (container.scrollRect)
-					this._matrix3D.prependTranslation(-container.scrollRect.x, -container.scrollRect.y, 0);
-
-			} else {
-				this._matrix3D.copyFrom(ContainerNode._nullTransform.matrix3D);
 			}
+
+			if (this._parent)
+				this._matrix3D.append(this._parent.getMatrix3D());
+
+			// scrollRect-masks are childs of the object that have the scrollRect applied
+			// to support scrolling we need to:
+			// 		- move objects with scrollRect by negative scrollRect position
+			// 		- move scrollRect-masks by positive scrollRect position
+
+			if (container.scrollRect && !this.transformDisabled)
+				this._matrix3D.prependTranslation(-container.scrollRect.x, -container.scrollRect.y, 0);
+
 
 			this._hierarchicalPropsDirty &= ~HierarchicalProperty.SCENE_TRANSFORM_POSITION;
 
@@ -339,14 +318,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 			if (!this._colorTransform)
 				this._colorTransform = new ColorTransform();
 
-			if (this._parent && this._parent.container === container) {
-				this._colorTransform.copyFrom(this._parent.getColorTransform() || container.transform.colorTransform);
-			} else if (this._parent && this._parent.getColorTransform()) {
+			const colorTransform = this.transformDisabled? ContainerNode.nullColorTransform : container.transform.colorTransform;
+			if (this._parent && this._parent.getColorTransform()) {
 				this._colorTransform.copyFrom(this._parent.getColorTransform());
 				// we MUST prepend real transform in cached phase, but reset in cached image render phase
-				this._colorTransform.prepend(container.transform.colorTransform);
+				this._colorTransform.prepend(colorTransform);
 			} else {
-				this._colorTransform.copyFrom(container.transform.colorTransform);
+				this._colorTransform.copyFrom(colorTransform);
 			}
 
 			/*
@@ -388,31 +366,19 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const container: IContainer = this.container;
 		const scriptMask: IContainer | undefined = this.bitmapMaskNode ? undefined : container.mask;
 		const timelineMasks: IContainer[] | undefined = container.timelineMasks;
-		// Outside own masks: getNode on the global (scene) root so the
-		// local pool does not init an ancestor. Inside masks already
-		// have a node in this pool (from addChildAt).
-		const getMaskNode = (mask: IContainer): ContainerNode => {
-			const existing = mask._containerNodes[this._pool.id];
-			if (existing)
-				return existing;
-			const globalRoot = <ContainerNode> (this.globalRoot || (<ContainerNode> this.root).globalRoot);
-			if (globalRoot)
-				return globalRoot.getNode(mask);
-			return this.getNode(mask);
-		};
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = getMaskNode(timelineMasks[i]);
+				this._masks[i] = (<IContainer> this._pool).getNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
-				this._masks.push(getMaskNode(scriptMask));
+				this._masks.push((<IContainer> this._pool).getNode(scriptMask));
 
 		} else if (scriptMask) {
-			this._masks = [getMaskNode(scriptMask)];
+			this._masks = [(<IContainer> this._pool).getNode(scriptMask)];
 		} else {
 			this._masks.length = 0;
 		}
@@ -557,7 +523,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		//a root node is its own root
 		this._root = (container == root) ? this : root.getNode(root);
-		this.globalRoot = this._root.globalRoot;
+		this.globalRoot = this._root;
 
 		// Register before _initNode so a child's root.getNode(root) finds
 		// this node while it is still inside init (AbstractionSet records
@@ -599,6 +565,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._localNode = this.container.getNode(this.container);
 			this._localNode.globalRoot = this.root;
 			this._localNode.maskDisabled = true;
+			this._localNode.transformDisabled = true;
 			if (this._localNode !== this)
 				this._localNode.setParent(this);
 		}
@@ -632,6 +599,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._hasIndependentOwnMask = false;
+		this.transformDisabled = false;
 		this.maskDisabled = false;
 		this._root = null;
 		this.globalRoot = null;
@@ -761,7 +729,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 */
 	public isInvisible(): boolean {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.VISIBLE) {
-			this._invisible = this._transformDisabled
+			this._invisible = this.transformDisabled
 				? false
 				: !this.container.visible || this.parent?.isInvisible();
 
@@ -827,12 +795,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
 		const node = (<IContainer> this._pool).getNode(entity);
-
-		// A pool root is already parented to its outer node. An outside
-		// mask's init can walk into that container; only getNode, do not
-		// re-parent the root into the mask's tree.
-		if (node.root === node)
-			return node;
 
 		node.setParent(this);
 
