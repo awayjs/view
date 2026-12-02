@@ -528,12 +528,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (container == partition.root)
 			partition.rootNode = this;
 
-		// Register before _initNode so a child's partition.getNode finds
-		// this node while it is still inside init (AbstractionSet records
-		// it only after getNewAbstraction returns).
-		container._containerNodes[partition.id] = this;
-
 		container._initNode(this);
+
+		container._containerNodes[partition.id] = this;
 
 		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
 	}

@@ -47,6 +47,6 @@ export class Partition implements IAbstractionPool {
 	}
 
 	public getNode(container: IContainer): ContainerNode {
-		return container._containerNodes[this.id] || this.abstractions.getAbstraction<ContainerNode>(container);
+		return this.abstractions.getAbstraction<ContainerNode>(container);
 	}
 }
