@@ -581,8 +581,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
-			this._localNode.setParent(this);
 		}
+
+		this._localNode.setParent(this);
 
 		return this._localNode;
 	}
@@ -969,6 +970,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {
+		if (this._parent == parent)
+			return;
+
 		if (this._parent)
 			this.clear();
 
