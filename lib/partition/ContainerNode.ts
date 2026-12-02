@@ -16,7 +16,6 @@ import { INode } from './INode';
 import { PickGroup } from '../PickGroup';
 import { HierarchicalProperty } from '../base/HierarchicalProperty';
 import { IContainer } from '../base/IContainer';
-import { INodePool } from '../base/INodePool';
 import { BlendMode, Stage, Settings as StageSettings, isNativeBlend } from '@awayjs/stage';
 import { AlignmentMode } from '../base/AlignmentMode';
 import { OrientationMode } from '../base/OrientationMode';
@@ -58,7 +57,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _masks: ContainerNode[] = [];
 	private _hasIndependentOwnMask: boolean = false;
 	private _root: INode;
-	private _globalRoot: INode;
+	public globalRoot: INode;
 
 	private _parent: ContainerNode | undefined;
 	private _invalidatingProperty: HierarchicalProperty | undefined;
@@ -72,22 +71,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return this._parent;
 	}
 
-	public get globalRoot(): INode {
-		if (this._globalRoot)
-			return this._globalRoot;
-		const poolRoot = (<INodePool> this._pool).globalRoot;
-		if (poolRoot)
-			return poolRoot;
-		const root = this.root;
-		if (root !== this)
-			return root.globalRoot;
-		return root;
-	}
-
-	public set globalRoot(value: INode) {
-		this._globalRoot = value;
-	}
-
 	public get container(): IContainer {
 		return this._useWeak ? (<WeakRef<IContainer>> this._asset).deref() : <IContainer> this._asset;
 	}
@@ -98,7 +81,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObject = container.pickObject;
 
 			if (this._pickObject) {
-				this._pickObjectNode = (<INodePool> this._pool).getNode(this._pickObject);
+				this._pickObjectNode = (<IContainer> this._pool).getNode(this._pickObject);
 
 				if (this._pickObject.pickObjectFromTimeline)
 					this._pickObjectNode.setParent(this);
@@ -141,7 +124,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// node that getMasks prefers over the scene node, baking the
 		// mask in the wrong space.
 		if (mask && this.renderToImage && ContainerNode._containerRendersToImage(mask)) {
-			const node: ContainerNode = (<INodePool> this._pool).getNode(mask);
+			const node: ContainerNode = (<IContainer> this._pool).getNode(mask);
 
 			const bitmapMaskNode = node.renderToImage ? node : undefined;
 
@@ -167,7 +150,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// Leaving it registered makes getMasks prefer it for a later
 		// stencil and bake it in the wrong space. A scene-pool node, or
 		// a parented local descendant, stays in the tree.
-		if ((<INodePool> this._pool).globalRoot && node.poolId === this.poolId && !node.parent)
+		if (this.globalRoot && node.poolId === this.poolId && !node.parent)
 			node.onClear();
 		else
 			node.clear();
@@ -181,7 +164,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._scrollRect = scrollRect;
 
 			if (this._scrollRect) {
-				this._scrollRectNode = (<INodePool> this._pool).getNode(container.getScrollRectPrimitive());
+				this._scrollRectNode = (<IContainer> this._pool).getNode(container.getScrollRectPrimitive());
 
 				//this._scrollRectNode.container.scrollRect = this._scrollRect;
 				this._scrollRectNode.setParent(this);
@@ -214,20 +197,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public getNode(container: IContainer): ContainerNode {
-		return (<INodePool> this._pool).getNode(container);
+		return (<IContainer> this._pool).getNode(container);
 	}
 
 
 	public get root(): INode {
-		if (!this._root) {
-			const pool = <INodePool> this._pool;
-			if (pool.rootNode) {
-				this._root = pool.rootNode;
-			} else {
-				const rootContainer = pool.rootContainer || <IContainer> <unknown> pool;
-				this._root = (this.container == rootContainer) ? this : pool.getNode(rootContainer);
-			}
-		}
 		return this._root;
 	}
 
@@ -591,19 +565,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return null;
 	}
 
-	public init(container: IContainer, pool: INodePool) {
-		super.init(container, pool, true);
+	public init(container: IContainer, root: IContainer) {
+		super.init(container, root, true);
 
-		const rootContainer = pool.rootContainer || <IContainer> <unknown> pool;
-		// A pool root is its own root. Child nodes resolve ._root lazily
-		// in the root getter, because AbstractionSet only records this
-		// node after init returns, and a cache root already has children.
-		if (container == rootContainer)
-			this._root = this;
+		//a root node is its own root
+		this._root = (container == root) ? this : root.getNode(root);
+		this.globalRoot = this._root.globalRoot;
 
 		container._initNode(this);
 
-		container._containerNodes[pool.id] = this;
+		container._containerNodes[root.id] = this;
 
 		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
 	}
@@ -652,7 +623,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._maskOwners = null;
 		this._hasIndependentOwnMask = false;
 		this._root = null;
-		this._globalRoot = null;
+		this.globalRoot = null;
 
 		this._masks.length = 0;
 
@@ -846,7 +817,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
-		const node = (<INodePool> this._pool).getNode(entity);
+		const node = (<IContainer> this._pool).getNode(entity);
 
 		// A pool root is already parented to its outer node. An outside
 		// mask's init can walk into that container; only getNode, do not
