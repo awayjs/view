@@ -60,16 +60,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _masks: ContainerNode[] = [];
 	private _hasIndependentOwnMask: boolean = false;
 	private _root: INode;
-
-	/**
-	 * Coordinate-space root for bounds and frustum tests.
-	 * Walks the _parent chain so a cache localNode parented to its owning
-	 * node (and that node's children) resolve to the scene root, without
-	 * a stored override or copies in addChildAt.
-	 */
-	public get globalRoot(): INode {
-		return this._parent ? this._parent.globalRoot : (this._root || this);
-	}
+	public globalRoot: INode;
 
 	private _parent: ContainerNode | undefined;
 	private _invalidatingProperty: HierarchicalProperty | undefined;
@@ -538,6 +529,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		//a root node is its own root
 		this._root = (container == root) ? this : root.getNode(root);
+		this.globalRoot = this._root;
 
 		// Register before _initNode so a child's root.getNode(root) finds
 		// this node while it is still inside init (AbstractionSet records
@@ -581,10 +573,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._localNode.transformDisabled = true;
 		}
 
-		// Re-assert the parent every time: a second partition (an off-stage
-		// capture) would otherwise steal this shared localNode. setParent
-		// skips clear() for a cache local root, so the scene tree is
-		// restored on the next stage traversal.
 		if (this._localNode.parent !== this)
 			this._localNode.setParent(this);
 
@@ -620,6 +608,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this.transformDisabled = false;
 		this.maskDisabled = false;
 		this._root = null;
+		this.globalRoot = null;
 
 		this._masks.length = 0;
 
@@ -941,13 +930,24 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this._parent === parent)
 			return;
 
-		// A cache local root is shared by getLocalNode across partitions.
-		// clear() would destroy the scene CacheRenderer. Only switch the
-		// parent; the next scene getLocalNode restores it.
+		// A cache local root is interned once and shared with an off-stage
+		// capture partition. clear() would destroy the scene CacheRenderer.
 		if (this._parent && !(this.maskDisabled && this.transformDisabled))
 			this.clear();
 
 		this._parent = parent;
+
+		const gRoot: INode = parent ? parent.globalRoot : (this._root || this);
+		this.globalRoot = gRoot;
+		const stack: ContainerNode[] = [this];
+		while (stack.length) {
+			const n = stack.pop();
+			for (let i = 0; i < n._numChildNodes; i++) {
+				const c = n._childNodes[i];
+				c.globalRoot = gRoot;
+				stack.push(c);
+			}
+		}
 
 		this.invalidateHierarchicalProperty(HierarchicalProperty.ALL);
 	}
