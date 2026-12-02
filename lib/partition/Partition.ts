@@ -1,41 +1,49 @@
-import { AbstractionSet, IAbstraction, IAbstractionPool, IAsset, UUID } from '@awayjs/core';
+import { AbstractionBase, AbstractionSet, IAbstraction, IAbstractionPool, IAsset } from '@awayjs/core';
 
 import { IContainer } from '../base/IContainer';
 import { ContainerNode } from './ContainerNode';
+import { PartitionPool } from './PartitionPool';
 
 /**
  * Pool of ContainerNodes for the container tree under one root.
  *
- * A cache local tree gets its own Partition (see ContainerNode.getLocalNode),
- * sharing the owner's root, so its nodes stay apart from the scene nodes.
+ * A Partition is an abstraction of its root IContainer, held by weak
+ * reference, and clears itself when that container is disposed. A cache
+ * local tree gets its own Partition, abstracting the cache owner (see
+ * ContainerNode.getLocalNode), so its nodes stay apart from the scene nodes.
  */
-export class Partition implements IAbstractionPool {
+export class Partition extends AbstractionBase implements IAbstractionPool {
 	private static _store: IAbstraction[] = [];
-
-	private _root: IContainer;
-
-	public readonly id: number = UUID.Next();
 
 	public readonly abstractions: AbstractionSet = new AbstractionSet(this);
 
 	/**
-	 * The node of root. Set when that node is created, or copied from the
-	 * owning partition for a cache local tree.
+	 * Pool of the Partitions for the cache local trees owned by containers
+	 * of this partition.
+	 */
+	public readonly localPartitions: PartitionPool = new PartitionPool();
+
+	/**
+	 * The node of the scene root. Set when that node is created, or copied
+	 * from the owning partition for a cache local tree.
 	 */
 	public rootNode: ContainerNode;
 
-	/**
-	 * Partitions of the cache local trees owned by nodes of this partition,
-	 * keyed by container id.
-	 */
-	public localPartitions: Record<number, Partition> = {};
-
-	constructor(root: IContainer) {
-		this._root = root;
+	public get root(): IContainer {
+		return this._useWeak ? (<WeakRef<IContainer>> this._asset).deref() : <IContainer> this._asset;
 	}
 
-	public get root(): IContainer {
-		return this._root;
+	public init(root: IContainer, pool: PartitionPool): void {
+		super.init(root, pool, true);
+	}
+
+	public onClear(): void {
+		this.abstractions.forEach((node: IAsset) => (<ContainerNode> node).onClear());
+		this.localPartitions.abstractions.forEach((partition: IAsset) => (<Partition> partition).onClear());
+
+		this.rootNode = null;
+
+		super.onClear();
 	}
 
 	public requestAbstraction(_asset: IAsset): IAbstraction {
