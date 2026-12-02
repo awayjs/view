@@ -5,15 +5,16 @@ import { ContainerNode } from './ContainerNode';
 import { Partition } from './Partition';
 
 /**
- * A data point in a Partition: the pool of ContainerNodes for the
- * container tree under one root.
+ * A data point in a Partition: the pool of ContainerNodes for one
+ * container in the hierarchy.
  *
  * A PartitionNode is an abstraction of its root IContainer, held by weak
  * reference, and clears itself when that container is disposed. A cache
  * local tree gets its own PartitionNode, abstracting the cache owner (see
  * ContainerNode.getLocalNode), so its nodes stay apart from the scene
- * nodes. The scene root and the local trees of one hierarchy come from
- * the same Partition, held on this.partition.
+ * nodes. The global container and the local trees of one hierarchy come
+ * from the same Partition, held on this.partition. The hierarchy's global
+ * ContainerNode is this.globalNode, stored on that Partition.
  */
 export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 	private static _store: IAbstraction[] = [];
@@ -24,12 +25,6 @@ export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 		super();
 		this.abstractions = new AbstractionSet(this);
 	}
-
-	/**
-	 * The node of the scene root. Set when that node is created, or copied
-	 * from the owning PartitionNode for a cache local tree.
-	 */
-	public rootNode: ContainerNode;
 
 	public get root(): IContainer {
 		return this._useWeak ? (<WeakRef<IContainer>> this._asset).deref() : <IContainer> this._asset;
@@ -44,14 +39,20 @@ export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 		return <Partition> this._pool;
 	}
 
+	/**
+	 * The ContainerNode of this hierarchy's global container, stored on
+	 * the Partition.
+	 */
+	public get globalNode(): ContainerNode {
+		return (<Partition> this._pool).globalNode;
+	}
+
 	public init(root: IContainer, partition: Partition): void {
 		super.init(root, partition, true);
 	}
 
 	public onClear(): void {
 		this.abstractions.forEach((node: IAsset) => (<ContainerNode> node).onClear());
-
-		this.rootNode = null;
 
 		super.onClear();
 	}

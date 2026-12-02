@@ -1,14 +1,17 @@
 import { AbstractionSet, IAbstraction, IAbstractionPool, IAsset, UUID } from '@awayjs/core';
 
 import { IContainer } from '../base/IContainer';
+import type { ContainerNode } from './ContainerNode';
 import { PartitionNode } from './PartitionNode';
 
 /**
  * One independent ContainerNode hierarchy.
  *
  * A Partition stores and reuses PartitionNodes, one per IContainer in
- * this hierarchy: the scene root and the cache local trees. Cleared
- * PartitionNodes are stored and reused.
+ * this hierarchy: the global container and the cache local trees.
+ * The constructor takes the global container and creates globalNode,
+ * the ContainerNode for that container. Cleared PartitionNodes are
+ * stored and reused.
  */
 export class Partition implements IAbstractionPool {
 	private static _store: IAbstraction[] = [];
@@ -17,9 +20,12 @@ export class Partition implements IAbstractionPool {
 
 	public readonly abstractions: AbstractionSet;
 
-	constructor() {
+	public readonly globalNode: ContainerNode;
+
+	constructor(global: IContainer) {
 		this.id = UUID.Next();
 		this.abstractions = new AbstractionSet(this);
+		this.globalNode = this.getNode(global).getNode(global);
 	}
 
 	public requestAbstraction(_asset: IAsset): IAbstraction {

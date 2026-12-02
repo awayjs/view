@@ -539,9 +539,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public init(container: IContainer, partitionNode: PartitionNode) {
 		super.init(container, partitionNode, true);
 
-		if (container == partitionNode.root)
-			partitionNode.rootNode = this;
-
 		container._initNode(this);
 
 		container._containerNodes[partitionNode.id] = this;
@@ -581,11 +578,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 			const local = partitionNode.partition.getNode(container);
 
 			this._localNode = local.getNode(container);
-
-			// The local PartitionNode abstracts the cache owner, so creating
-			// its node above sets rootNode to that node. Point it at the
-			// scene root.
-			local.rootNode = partitionNode.rootNode;
 
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
