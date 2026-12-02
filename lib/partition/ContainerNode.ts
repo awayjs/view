@@ -61,7 +61,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _maskOwners: ContainerNode[];
 	private _masks: ContainerNode[] = [];
 	private _hasIndependentOwnMask: boolean = false;
-	private _independentMaskMovedWithAncestor: boolean = false;
 
 	private _parent: ContainerNode | undefined;
 	private _invalidatingProperty: HierarchicalProperty | undefined;
@@ -396,12 +395,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// does not move with it. Inherited ancestor masks stay on the quad
 		// and are not listed here. When maskDisabled, masks come from the
 		// outer pool, so test against the outer scene node (this._parent).
+		// A mask in that node's parent (a sibling of the cache) also moves
+		// with that parent, so it is not independent.
 		this._hasIndependentOwnMask = false;
 		const ancestor: ContainerNode = (this.maskDisabled && this._parent)
 			? this._parent
 			: this;
 		for (let i = 0; i < this._masks.length; i++) {
-			if (!this._masks[i].isDescendant(ancestor)) {
+			const mask: ContainerNode = this._masks[i];
+			if (!mask.isDescendant(ancestor)
+				&& !(ancestor.parent && mask.parent === ancestor.parent)) {
 				this._hasIndependentOwnMask = true;
 				break;
 			}
@@ -412,20 +415,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	/**
 	 * True when an own mask (see getMasks) is not a descendant of this node,
-	 * or of the outer scene node when maskDisabled.
+	 * or of the outer scene node when maskDisabled, and is not a sibling
+	 * of that node in its parent.
 	 * Stored when the mask list is rebuilt; do not recompute on read.
 	 */
 	public get hasIndependentOwnMask(): boolean {
 		return this._hasIndependentOwnMask;
-	}
-
-	/**
-	 * True when an independent own mask inherited the same SCENE_POSITION
-	 * walk as this node (a common ancestor moved both). Set during IHP
-	 * so a CacheRenderer can keep the image without walking the tree.
-	 */
-	public get hasIndependentMaskMovedWithAncestor(): boolean {
-		return this._independentMaskMovedWithAncestor;
 	}
 
 	public getMaskOwners(): ContainerNode[] {
@@ -620,7 +615,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._maskOwners = null;
 		this._hasIndependentOwnMask = false;
-		this._independentMaskMovedWithAncestor = false;
 		this.transformDisabled = false;
 		this.maskDisabled = false;
 
@@ -659,7 +653,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._maskOwners = null;
 		this._hierarchicalPropsDirty |= HierarchicalProperty.MASKS;
 		this._hasIndependentOwnMask = false;
-		this._independentMaskMovedWithAncestor = false;
 		// Owners must be notified while this node's abstractions are
 		// still intact; after super.clear() a MASKS invalidation can
 		// re-enter a half-cleared renderer.
@@ -723,8 +716,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// masks already reach it through the scene tree; this covers own
 		// masks that are not descendants of the owner. Skip when the owner
 		// is already in an IHP walk (an inside mask would otherwise re-enter),
-		// when a descendant reports a position-only move, or when this move
-		// is inherited from a common ancestor of the mask and the owner.
+		// when a descendant reports a position-only move, or when this mask
+		// is a sibling of the owner and their parent is in a SCENE_POSITION
+		// walk (the mask moves with that parent).
 		this._invalidateAppliedMaskOwners();
 	}
 
@@ -739,17 +733,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 				|| owner._invalidatingProperty !== undefined
 				|| (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION && this.isDescendant(owner)))
 				return;
-			// An inherited SCENE_POSITION from a common ancestor is a
-			// position-only move of both; do not poke the owner to recache.
-			if (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION) {
-				let ancestor: ContainerNode = owner;
-				while (ancestor) {
-					if (ancestor._invalidatingProperty === HierarchicalProperty.SCENE_POSITION
-						&& this.isDescendant(ancestor))
-						return;
-					ancestor = ancestor._parent;
-				}
-			}
+			// A sibling mask in the owner's parent moves with that parent.
+			if (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION
+				&& this._parent && this._parent === owner.parent
+				&& this._parent._invalidatingProperty === HierarchicalProperty.SCENE_POSITION)
+				return;
 			// IHP MASKS early-returns when the bit is already set, and would
 			// not invalidate the CacheRenderer. Still poke the owner then.
 			if (owner._hierarchicalPropsDirty & HierarchicalProperty.MASKS)
@@ -928,29 +916,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// Set before propagating, so a child's invalidate() reaching this
 		// node does not mark it invalid for a move that is only a move.
 		this._invalidatingProperty = property;
-
-		// An independent own mask that is a descendant of an ancestor in
-		// this SCENE_POSITION walk moved with this node, so the cache can
-		// keep its image. Record it here; do not walk from onInvalidate.
-		if (property === HierarchicalProperty.SCENE_POSITION) {
-			this._independentMaskMovedWithAncestor = false;
-			if (this._hasIndependentOwnMask) {
-				let ancestor: ContainerNode = this._parent;
-				while (ancestor) {
-					if (ancestor._invalidatingProperty === HierarchicalProperty.SCENE_POSITION) {
-						for (let i = 0; i < this._masks.length; i++) {
-							if (this._masks[i].isDescendant(ancestor)) {
-								this._independentMaskMovedWithAncestor = true;
-								break;
-							}
-						}
-						if (this._independentMaskMovedWithAncestor)
-							break;
-					}
-					ancestor = ancestor._parent;
-				}
-			}
-		}
 
 		if (propertyDirty) {
 			this._hierarchicalPropsDirty |= propertyDirty;
