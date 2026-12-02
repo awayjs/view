@@ -729,9 +729,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 				owner.invalidate();
 			else
 				owner.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
-			if (owner._localNode && owner._localNode !== owner
-				&& this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION)
-				owner._localNode.invalidate();
+			// The owner's cache local root holds the same own masks, but the
+			// owner's IHP walk does not reach it.
+			if (owner._localNode) {
+				if (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION)
+					owner._localNode.invalidate();
+				else
+					owner._localNode.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
+			}
 		});
 	}
 
