@@ -641,7 +641,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public clear(): void {
+		// The owner list is rebuilt on the next getMaskOwners.
 		this._maskOwners = null;
+		this._hierarchicalPropsDirty |= HierarchicalProperty.MASKS;
 		this._hasIndependentOwnMask = false;
 		// Owners must be notified while this node's abstractions are
 		// still intact; after super.clear() a MASKS invalidation can
