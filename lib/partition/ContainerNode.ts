@@ -60,7 +60,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _masks: ContainerNode[] = [];
 	private _hasIndependentOwnMask: boolean = false;
 	private _root: INode;
-	public globalRoot: INode;
+	public global: INode;
 
 	private _parent: ContainerNode | undefined;
 	private _invalidatingProperty: HierarchicalProperty | undefined;
@@ -178,6 +178,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return (<IContainer> this._pool).getNode(container);
 	}
 
+	public get globalRoot(): INode {
+		return this._root.global;
+	}
 
 	public get root(): INode {
 		return this._root;
@@ -529,7 +532,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		//a root node is its own root
 		this._root = (container == root) ? this : root.getNode(root);
-		this.globalRoot = this._root;
+		//global is root unless it is set by a localNode parent
+		this.global = this._root;
 
 		// Register before _initNode so a child's root.getNode(root) finds
 		// this node while it is still inside init (AbstractionSet records
@@ -571,6 +575,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._localNode = this.container.getNode(this.container);
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
+			this._localNode.global = this._root.global;
+			//this._localNode.setParent(this);
 		}
 
 		if (this._localNode.parent !== this)
@@ -608,7 +614,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this.transformDisabled = false;
 		this.maskDisabled = false;
 		this._root = null;
-		this.globalRoot = null;
+		this.global = null;
 
 		this._masks.length = 0;
 
@@ -937,17 +943,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._parent = parent;
 
-		const gRoot: INode = parent ? parent.globalRoot : (this._root || this);
-		this.globalRoot = gRoot;
-		const stack: ContainerNode[] = [this];
-		while (stack.length) {
-			const n = stack.pop();
-			for (let i = 0; i < n._numChildNodes; i++) {
-				const c = n._childNodes[i];
-				c.globalRoot = gRoot;
-				stack.push(c);
-			}
-		}
 
 		this.invalidateHierarchicalProperty(HierarchicalProperty.ALL);
 	}
