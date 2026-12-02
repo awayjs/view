@@ -15,13 +15,6 @@ import { View } from '../View';
  */
 export interface INode extends IAbstraction
 {
-	readonly root: INode;
-
-	globalRoot: INode;
-
-	// Stored on the partition root; globalRoot reads this._root.global
-	global: INode;
-
 	//bounds:BoundingVolumeBase;
 
 	//pickObject: IEntity;

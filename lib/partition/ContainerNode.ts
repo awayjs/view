@@ -21,6 +21,7 @@ import { AlignmentMode } from '../base/AlignmentMode';
 import { OrientationMode } from '../base/OrientationMode';
 import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
 import { View } from '../View';
+import { Partition } from './Partition';
 
 export class ContainerNode extends AbstractionBase implements INode {
 
@@ -59,8 +60,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _maskOwners: ContainerNode[];
 	private _masks: ContainerNode[] = [];
 	private _hasIndependentOwnMask: boolean = false;
-	private _root: INode;
-	public global: INode;
 
 	private _parent: ContainerNode | undefined;
 	private _invalidatingProperty: HierarchicalProperty | undefined;
@@ -84,7 +83,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObject = container.pickObject;
 
 			if (this._pickObject) {
-				this._pickObjectNode = (<IContainer> this._pool).getNode(this._pickObject);
+				this._pickObjectNode = (<Partition> this._pool).getNode(this._pickObject);
 
 				if (this._pickObject.pickObjectFromTimeline)
 					this._pickObjectNode.setParent(this);
@@ -129,9 +128,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// node that getMasks prefers over the scene node, baking the
 		// mask in the wrong space.
 		if (mask && this.renderToImage && ContainerNode._containerRendersToImage(mask)) {
-			const pool: IContainer = (this.maskDisabled && this._parent)
-				? <IContainer> this._parent._pool
-				: <IContainer> this._pool;
+			const pool: Partition = (this.maskDisabled && this._parent)
+				? <Partition> this._parent._pool
+				: <Partition> this._pool;
 			const node: ContainerNode = pool.getNode(mask);
 
 			const bitmapMaskNode = node.renderToImage ? node : undefined;
@@ -153,7 +152,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._scrollRect = scrollRect;
 
 			if (this._scrollRect) {
-				this._scrollRectNode = (<IContainer> this._pool).getNode(container.getScrollRectPrimitive());
+				this._scrollRectNode = (<Partition> this._pool).getNode(container.getScrollRectPrimitive());
 
 				//this._scrollRectNode.container.scrollRect = this._scrollRect;
 				this._scrollRectNode.setParent(this);
@@ -175,15 +174,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public getNode(container: IContainer): ContainerNode {
-		return (<IContainer> this._pool).getNode(container);
+		return (<Partition> this._pool).getNode(container);
 	}
 
-	public get globalRoot(): INode {
-		return this._root.global;
-	}
-
-	public get root(): INode {
-		return this._root;
+	public get partition(): Partition {
+		return <Partition> this._pool;
 	}
 
 	public getScale9Container(): IContainer {
@@ -372,9 +367,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const container: IContainer = this.container;
 		const scriptMask: IContainer | undefined = this.bitmapMaskNode ? undefined : container.mask;
 		const timelineMasks: IContainer[] | undefined = container.timelineMasks;
-		const pool: IContainer = (this.maskDisabled && this._parent)
-			? <IContainer> this._parent._pool
-			: <IContainer> this._pool;
+		const pool: Partition = (this.maskDisabled && this._parent)
+			? <Partition> this._parent._pool
+			: <Partition> this._pool;
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
@@ -527,18 +522,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return null;
 	}
 
-	public init(container: IContainer, root: IContainer) {
-		super.init(container, root, true);
+	public init(container: IContainer, partition: Partition) {
+		super.init(container, partition, true);
 
-		//a root node is its own root
-		this._root = (container == root) ? this : root.getNode(root);
-		//global is root unless it is set by a localNode parent
-		this.global = this._root;
+		if (container == partition.root)
+			partition.rootNode = this;
 
-		// Register before _initNode so a child's root.getNode(root) finds
+		// Register before _initNode so a child's partition.getNode finds
 		// this node while it is still inside init (AbstractionSet records
 		// it only after getNewAbstraction returns).
-		container._containerNodes[root.id] = this;
+		container._containerNodes[partition.id] = this;
 
 		container._initNode(this);
 
@@ -572,15 +565,18 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	public getLocalNode(): ContainerNode {
 		if (!this._localNode) {
-			this._localNode = this.container.getNode(this.container);
+			const partition = <Partition> this._pool;
+			const container = this.container;
+			const local = partition.localPartitions[container.id]
+				|| (partition.localPartitions[container.id] = new Partition(partition.root));
+
+			local.rootNode = partition.rootNode;
+
+			this._localNode = local.getNode(container);
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
-			this._localNode.global = this._root.global;
-			//this._localNode.setParent(this);
-		}
-
-		if (this._localNode.parent !== this)
 			this._localNode.setParent(this);
+		}
 
 		return this._localNode;
 	}
@@ -613,8 +609,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._hasIndependentOwnMask = false;
 		this.transformDisabled = false;
 		this.maskDisabled = false;
-		this._root = null;
-		this.global = null;
 
 		this._masks.length = 0;
 
@@ -809,7 +803,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
-		const node = (<IContainer> this._pool).getNode(entity);
+		const node = (<Partition> this._pool).getNode(entity);
 
 		node.setParent(this);
 
@@ -933,16 +927,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {
-		if (this._parent === parent)
-			return;
-
-		// A cache local root is interned once and shared with an off-stage
-		// capture partition. clear() would destroy the scene CacheRenderer.
-		if (this._parent && !(this.maskDisabled && this.transformDisabled))
+		if (this._parent)
 			this.clear();
 
 		this._parent = parent;
-
 
 		this.invalidateHierarchicalProperty(HierarchicalProperty.ALL);
 	}
