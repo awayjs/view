@@ -60,7 +60,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _masks: ContainerNode[] = [];
 	private _hasIndependentOwnMask: boolean = false;
 	private _root: INode;
-	public globalRoot: INode;
+
+	/**
+	 * Coordinate-space root for bounds and frustum tests.
+	 * Walks the _parent chain so a cache localNode parented to its owning
+	 * node (and that node's children) resolve to the scene root, without
+	 * a stored override or copies in addChildAt.
+	 */
+	public get globalRoot(): INode {
+		return this._parent ? this._parent.globalRoot : (this._root || this);
+	}
 
 	private _parent: ContainerNode | undefined;
 	private _invalidatingProperty: HierarchicalProperty | undefined;
@@ -129,7 +138,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// node that getMasks prefers over the scene node, baking the
 		// mask in the wrong space.
 		if (mask && this.renderToImage && ContainerNode._containerRendersToImage(mask)) {
-			const node: ContainerNode = (<IContainer> this._pool).getNode(mask);
+			const pool: IContainer = (this.maskDisabled && this._parent)
+				? <IContainer> this._parent._pool
+				: <IContainer> this._pool;
+			const node: ContainerNode = pool.getNode(mask);
 
 			const bitmapMaskNode = node.renderToImage ? node : undefined;
 
@@ -526,7 +538,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		//a root node is its own root
 		this._root = (container == root) ? this : root.getNode(root);
-		this.globalRoot = this._root;
 
 		// Register before _initNode so a child's root.getNode(root) finds
 		// this node while it is still inside init (AbstractionSet records
@@ -566,21 +577,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public getLocalNode(): ContainerNode {
 		if (!this._localNode) {
 			this._localNode = this.container.getNode(this.container);
-			const gRoot = this.globalRoot.globalRoot;
-			this._localNode.globalRoot = gRoot;
-			const stack: ContainerNode[] = [this._localNode];
-			while (stack.length) {
-				const n = stack.pop();
-				for (let i = 0; i < n._numChildNodes; i++) {
-					const c = n._childNodes[i];
-					c.globalRoot = gRoot;
-					stack.push(c);
-				}
-			}
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
-			this._localNode.setParent(this);
 		}
+
+		// Re-assert the parent every time: a second partition (an off-stage
+		// capture) would otherwise steal this shared localNode. setParent
+		// skips clear() for a cache local root, so the scene tree is
+		// restored on the next stage traversal.
+		if (this._localNode.parent !== this)
+			this._localNode.setParent(this);
 
 		return this._localNode;
 	}
@@ -614,7 +620,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this.transformDisabled = false;
 		this.maskDisabled = false;
 		this._root = null;
-		this.globalRoot = null;
 
 		this._masks.length = 0;
 
@@ -812,7 +817,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const node = (<IContainer> this._pool).getNode(entity);
 
 		node.setParent(this);
-		node.globalRoot = this.globalRoot;
 
 		if (index == this._numChildNodes)
 			this._childNodes.push(node);
@@ -934,8 +938,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {
+		if (this._parent === parent)
+			return;
 
-		if (this._parent)
+		// A cache local root is shared by getLocalNode across partitions.
+		// clear() would destroy the scene CacheRenderer. Only switch the
+		// parent; the next scene getLocalNode restores it.
+		if (this._parent && !(this.maskDisabled && this.transformDisabled))
 			this.clear();
 
 		this._parent = parent;
