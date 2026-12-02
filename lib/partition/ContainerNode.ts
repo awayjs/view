@@ -28,7 +28,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private static _nullTransform: Transform = new Transform();
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
-	public static nullMatrix3D = new Matrix3D();
 
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
 	private _invalidatePositionEvent: ContainerNodeEvent;
@@ -37,8 +36,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _localView: View | undefined;
 	private _localNode: ContainerNode;
 	private _pickObject: IContainer;
-	private _bitmapMaskNode: ContainerNode | undefined;
 	private _pickObjectNode: ContainerNode | undefined;
+	private _bitmapMaskNode: ContainerNode | undefined;
 	private _scrollRect: Rectangle;
 	private _scrollRectNode: ContainerNode;
 	private _renderToImage: boolean = false;
@@ -101,12 +100,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public get renderToImage(): boolean {
-		const { blendMode, filters, cacheAsBitmap } = this.container;
-		this._renderToImage = this.isRenderable() && (
-			cacheAsBitmap ||
-			filters && filters.length > 0 ||
-			Boolean(blendMode && blendMode !== BlendMode.NORMAL && (StageSettings.USE_NON_NATIVE_BLEND || isNativeBlend(blendMode)))
-		);
+		this._renderToImage = this.isRenderable() && ContainerNode._containerRendersToImage(this.container);
 
 		if (!this._renderToImage) {
 			this._localView = undefined;
@@ -137,10 +131,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 				: <Partition> this._pool;
 			const node: ContainerNode = pool.getNode(mask);
 
-			const bitmapMaskNode = node.renderToImage ? node : undefined;
-
-			if (this._bitmapMaskNode != bitmapMaskNode)
-				this._bitmapMaskNode = bitmapMaskNode;
+			this._bitmapMaskNode = node.renderToImage ? node : undefined;
 		} else if (this._bitmapMaskNode) {
 			this._bitmapMaskNode = undefined;
 		}
@@ -171,10 +162,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	public get boundsVisible(): boolean {
 		return false;
-	}
-
-	public getNode(container: IContainer): ContainerNode {
-		return (<Partition> this._pool).getNode(container);
 	}
 
 	public get partition(): Partition {
@@ -244,7 +231,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 			const container: IContainer = this.container;
 
-			this._matrix3D.copyFrom(this.transformDisabled? ContainerNode.nullMatrix3D : container.transform.matrix3D);
+			this._matrix3D.copyFrom(this.transformDisabled ? ContainerNode._nullTransform.matrix3D : container.transform.matrix3D);
 
 			if (container._registrationMatrix3D && !this.transformDisabled) {
 
