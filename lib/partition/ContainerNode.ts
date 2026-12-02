@@ -727,9 +727,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		super.invalidate();
 
-		// Local roots must bubble too: an invalidated CacheRenderer has
-		// to invalidate its parent renderer as well.
-		if (this._parent)
+		// A scene node skips a parent that is already propagating
+		// SCENE_POSITION. A local root must always bubble: an invalidated
+		// CacheRenderer has to invalidate its parent renderer as well.
+		if (this._parent && (this.maskDisabled || this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION))
 			this._parent.invalidate();
 
 		// A mask node (scene or local) notifies the same-pool owner so a
