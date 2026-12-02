@@ -13,19 +13,12 @@ import { Partition } from './Partition';
  * local tree gets its own PartitionNode, abstracting the cache owner (see
  * ContainerNode.getLocalNode), so its nodes stay apart from the scene
  * nodes. The scene root and the local trees of one hierarchy come from
- * the same Partition, held on this.pool.
+ * the same Partition, held on this.partition.
  */
 export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 	private static _store: IAbstraction[] = [];
 
 	public readonly abstractions: AbstractionSet;
-
-	/**
-	 * The Partition this PartitionNode was created from. Local
-	 * PartitionNodes for caches under this tree come from the same
-	 * Partition.
-	 */
-	public pool: Partition;
 
 	constructor() {
 		super();
@@ -42,17 +35,23 @@ export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 		return this._useWeak ? (<WeakRef<IContainer>> this._asset).deref() : <IContainer> this._asset;
 	}
 
-	public init(root: IContainer, pool: Partition): void {
-		super.init(root, pool, true);
+	/**
+	 * The Partition this PartitionNode was created from. Local
+	 * PartitionNodes for caches under this tree come from the same
+	 * Partition.
+	 */
+	public get partition(): Partition {
+		return <Partition> this._pool;
+	}
 
-		this.pool = pool;
+	public init(root: IContainer, partition: Partition): void {
+		super.init(root, partition, true);
 	}
 
 	public onClear(): void {
 		this.abstractions.forEach((node: IAsset) => (<ContainerNode> node).onClear());
 
 		this.rootNode = null;
-		this.pool = null;
 
 		super.onClear();
 	}
