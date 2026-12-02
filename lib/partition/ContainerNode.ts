@@ -165,7 +165,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return false;
 	}
 
-	public get partition(): PartitionNode {
+	public get partitionNode(): PartitionNode {
 		return <PartitionNode> this._pool;
 	}
 
@@ -536,15 +536,15 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return null;
 	}
 
-	public init(container: IContainer, partition: PartitionNode) {
-		super.init(container, partition, true);
+	public init(container: IContainer, partitionNode: PartitionNode) {
+		super.init(container, partitionNode, true);
 
-		if (container == partition.root)
-			partition.rootNode = this;
+		if (container == partitionNode.root)
+			partitionNode.rootNode = this;
 
 		container._initNode(this);
 
-		container._containerNodes[partition.id] = this;
+		container._containerNodes[partitionNode.id] = this;
 
 		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
 	}
@@ -815,7 +815,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public acceptTraverser(traverser: IPartitionTraverser): void {
 		this._invalid = false;
 
-		//get the sub-traverser for the partition, if different, terminate this traversal
+		//get the sub-traverser for this node, if different, terminate this traversal
 		if (traverser.node != this && traverser !== traverser.getTraverser(this))
 			return;
 
