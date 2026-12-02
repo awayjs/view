@@ -128,32 +128,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 			const bitmapMaskNode = node.renderToImage ? node : undefined;
 
-			if (this._bitmapMaskNode != bitmapMaskNode) {
-
-				if (this._bitmapMaskNode)
-					this._releaseBitmapMaskNode();
-
+			if (this._bitmapMaskNode != bitmapMaskNode)
 				this._bitmapMaskNode = bitmapMaskNode;
-			}
 		} else if (this._bitmapMaskNode) {
-			this._releaseBitmapMaskNode();
-
 			this._bitmapMaskNode = undefined;
 		}
 
 		return this._bitmapMaskNode;
-	}
-
-	private _releaseBitmapMaskNode(): void {
-		const node = this._bitmapMaskNode;
-		// An unparented local node exists only as a bitmap-mask handle.
-		// Leaving it registered makes getMasks prefer it for a later
-		// stencil and bake it in the wrong space. A scene-pool node, or
-		// a parented local descendant, stays in the tree.
-		if (this.globalRoot && node.poolId === this.poolId && !node.parent)
-			node.onClear();
-		else
-			node.clear();
 	}
 
 	public get scrollRect(): Rectangle {
