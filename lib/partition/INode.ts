@@ -19,6 +19,9 @@ export interface INode extends IAbstraction
 
 	globalRoot: INode;
 
+	// Stored on the partition root; globalRoot reads this._root.global
+	global: INode;
+
 	//bounds:BoundingVolumeBase;
 
 	//pickObject: IEntity;
