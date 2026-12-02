@@ -169,10 +169,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return false;
 	}
 
-	public get poolId(): number {
-		return this._pool.id;
-	}
-
 	public getNode(container: IContainer): ContainerNode {
 		return (<Partition> this._pool).getNode(container);
 	}
