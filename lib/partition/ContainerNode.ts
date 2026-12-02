@@ -32,6 +32,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _invalidateColorTransformEvent: ContainerNodeEvent;
 
 	private _localView: View | undefined;
+	private _localNode: ContainerNode;
 	private _pickObject: IContainer
 	private _pickObjectNode: ContainerNode | undefined;
 	private _bitmapMaskNode: ContainerNode | undefined;
@@ -49,6 +50,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _inverseMatrix3DDirty: boolean = true;
 	private _orientationMatrix: Matrix3D;
 	private _transformDisabled: boolean = false;
+	public maskDisabled: boolean = false;
 
 	private _invisible: boolean;
 	private _maskId: number = -1;
@@ -103,8 +105,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 			Boolean(blendMode && blendMode !== BlendMode.NORMAL && (StageSettings.USE_NON_NATIVE_BLEND || isNativeBlend(blendMode)))
 		);
 
-		if (!this._renderToImage)
+		if (!this._renderToImage) {
 			this._localView = undefined;
+			this.clearLocalNode();
+		}
 
 		return this._renderToImage;
 	}
@@ -391,7 +395,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			const existing = mask._containerNodes[this._pool.id];
 			if (existing)
 				return existing;
-			const globalRoot = <ContainerNode> this.globalRoot;
+			const globalRoot = <ContainerNode> (this.globalRoot || (<ContainerNode> this.root).globalRoot);
 			if (globalRoot)
 				return globalRoot.getNode(mask);
 			return this.getNode(mask);
@@ -441,15 +445,17 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public getMaskOwners(): ContainerNode[] {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.MASKS) {
 			const masks = this.getMasks(true);
-			// A pool root (the scene root, or a cache local root) keeps
-			// its own masks and does not inherit a parent's.
-			this._maskOwners = (this.root !== this && this._parent?.getMaskOwners() && this.getMaskId() == -1)
-				? masks.length
-					? this._parent.getMaskOwners().concat([this])
-					: this._parent.getMaskOwners().concat()
-				: masks.length
-					? [this]
-					: null;
+			// maskDisabled (set on a cache local root): keep this node's
+			// own masks, but do not inherit a parent's.
+			this._maskOwners = this.maskDisabled
+				? (masks.length ? [this] : null)
+				: (this._parent?.getMaskOwners() && this.getMaskId() == -1)
+					? masks.length
+						? this._parent.getMaskOwners().concat([this])
+						: this._parent.getMaskOwners().concat()
+					: masks.length
+						? [this]
+						: null;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.MASKS;
 		}
@@ -553,9 +559,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._root = (container == root) ? this : root.getNode(root);
 		this.globalRoot = this._root.globalRoot;
 
-		container._initNode(this);
-
+		// Register before _initNode so a child's root.getNode(root) finds
+		// this node while it is still inside init (AbstractionSet records
+		// it only after getNewAbstraction returns).
 		container._containerNodes[root.id] = this;
+
+		container._initNode(this);
 
 		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
 	}
@@ -585,6 +594,25 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return this._localView;
 	}
 
+	public getLocalNode(): ContainerNode {
+		if (!this._localNode) {
+			this._localNode = this.container.getNode(this.container);
+			this._localNode.globalRoot = this.root;
+			this._localNode.maskDisabled = true;
+			if (this._localNode !== this)
+				this._localNode.setParent(this);
+		}
+
+		return this._localNode;
+	}
+
+	public clearLocalNode(): void {
+		if (this._localNode) {
+			this._localNode.onClear();
+			this._localNode = null;
+		}
+	}
+
 	public onClear(): void {
 		const container: IContainer = this.container;
 
@@ -600,9 +628,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 			delete container._containerNodes[this._pool.id];
 
 		this._localView = null;
+		this._localNode = null;
 
 		this._maskOwners = null;
 		this._hasIndependentOwnMask = false;
+		this.maskDisabled = false;
 		this._root = null;
 		this.globalRoot = null;
 
@@ -649,6 +679,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
 
+		if (this._localNode)
+			this._localNode.clear();
+
 		for (let i: number = 0; i < this._numChildNodes; i++)
 			this._childNodes[i].clear();
 
@@ -689,14 +722,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		super.invalidate();
 
-		// The parent is already propagating this property, so the child's
-		// call back is redundant. A local root (pool root with a parent)
-		// does not bubble at all: the outer node already receives the
-		// same change from its own tree, and bubbling would re-enter
-		// the CacheRenderer.
-		if (this._parent
-			&& this._parent._invalidatingProperty === undefined
-			&& this.root !== this)
+		// Local roots must bubble too: an invalidated CacheRenderer has
+		// to invalidate its parent renderer as well.
+		if (this._parent)
 			this._parent.invalidate();
 
 		// A mask node (scene or local) notifies the same-pool owner so a
