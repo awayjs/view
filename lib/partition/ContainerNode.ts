@@ -31,6 +31,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public static nullMatrix3D = new Matrix3D();
 
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
+	private _invalidatePositionEvent: ContainerNodeEvent;
 	private _invalidateColorTransformEvent: ContainerNodeEvent;
 
 	private _localView: View | undefined;
@@ -916,8 +917,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 				this._positionDirty = true;
 				this._inverseMatrix3DDirty = true;
 
-				this.dispatchEvent(this._invalidateMatrix3DEvent
-					|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D)));
+				// A position-only move has its own event, so listeners can
+				// treat it as a translation.
+				this.dispatchEvent((property & HierarchicalProperty.SCENE_TRANSFORM)
+					? this._invalidateMatrix3DEvent
+						|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D))
+					: this._invalidatePositionEvent
+						|| (this._invalidatePositionEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_POSITION)));
 			}
 		}
 

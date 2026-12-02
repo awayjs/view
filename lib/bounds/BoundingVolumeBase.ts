@@ -29,8 +29,11 @@ export class BoundingVolumeBase extends AbstractionBase {
 				targetEntity = targetEntity.parent;
 			}
 
-			if (!targetEntity) //case when targetCoordinateSpace is not part of the same displaylist ancestry
+			//case when targetCoordinateSpace is not part of the same displaylist ancestry
+			if (!targetEntity) {
 				targetCoordinateSpace.addEventListener(ContainerNodeEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
+				targetCoordinateSpace.addEventListener(ContainerNodeEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
+			}
 
 		}
 	}
@@ -52,8 +55,11 @@ export class BoundingVolumeBase extends AbstractionBase {
 				targetEntity = targetEntity.parent;
 			}
 
-			if (!targetEntity) //case when targetCoordinateSpace is not part of the same displaylist ancestry
+			//case when targetCoordinateSpace is not part of the same displaylist ancestry
+			if (!targetEntity) {
 				targetCoordinateSpace.removeEventListener(ContainerNodeEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
+				targetCoordinateSpace.removeEventListener(ContainerNodeEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
+			}
 		}
 
 		super.onClear();
