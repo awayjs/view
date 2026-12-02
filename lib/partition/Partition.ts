@@ -30,7 +30,7 @@ export class Partition implements IAbstractionPool {
 		Partition._store.push(abstraction);
 	}
 
-	public getNode(container: IContainer): PartitionNode {
+	public getPartition(container: IContainer): PartitionNode {
 		return this.abstractions.getAbstraction<PartitionNode>(container);
 	}
 }
