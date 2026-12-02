@@ -4,20 +4,21 @@ import { IContainer } from '../base/IContainer';
 import { Partition } from './Partition';
 
 /**
- * Pool of Partitions, one per IContainer. Cleared Partitions are stored
- * and reused.
+ * Pool of Partitions for one ContainerNode hierarchy. Cleared Partitions
+ * are stored and reused. The scene root and the cache local trees of that
+ * hierarchy both come from this pool.
  */
 export class PartitionPool implements IAbstractionPool {
 	private static _store: IAbstraction[] = [];
 
-	/**
-	 * The pool of the Partitions for the root containers of scenes.
-	 */
-	public static readonly root: PartitionPool = new PartitionPool();
+	public readonly id: number;
 
-	public readonly id: number = UUID.Next();
+	public readonly abstractions: AbstractionSet;
 
-	public readonly abstractions: AbstractionSet = new AbstractionSet(this);
+	constructor() {
+		this.id = UUID.Next();
+		this.abstractions = new AbstractionSet(this);
+	}
 
 	public requestAbstraction(_asset: IAsset): IAbstraction {
 		return PartitionPool._store.length ? PartitionPool._store.pop() : new Partition();

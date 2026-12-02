@@ -577,7 +577,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (!this._localNode) {
 			const partition = <Partition> this._pool;
 			const container = this.container;
-			const local = partition.localPartitions.getPartition(container);
+			const local = partition.pool.getPartition(container);
 
 			this._localNode = local.getNode(container);
 
