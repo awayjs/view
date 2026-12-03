@@ -11,7 +11,7 @@ import {
 	AbstractionSet
 } from '@awayjs/core';
 
-import { PickGroup } from '../PickGroup';
+import { PickPool } from '../PickGroup';
 import { _Pick_PickableBase } from './_Pick_PickableBase';
 import { _IPick_PickableClass } from './_IPick_PickableClass';
 import { PickingCollision } from '../pick/PickingCollision';
@@ -41,6 +41,8 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 	private _orientedBoxBoundsDirty: boolean[] = [true, true];
 	private _orientedSphereBounds: Sphere[] = [];
 	private _orientedSphereBoundsDirty: boolean[] = [true, true];
+	private _boundsFocalLength: number = NaN;
+	private _boundsPixelRatio: number = NaN;
 
 	private static _pickPickableClassPool: Record<string,  _IPick_PickableClass> = {};
 
@@ -62,8 +64,8 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 	/**
 	 *
 	 */
-	public get pickGroup(): PickGroup {
-		return (<PickGroup> this._pool);
+	public get pickPool(): PickPool {
+		return (<PickPool> this._pool);
 	}
 
 	public shapeFlag: boolean = false;
@@ -77,10 +79,13 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 	/**
 	 * //TODO
 	 */
-	public init(node: INode, pickGroup: PickGroup) {
-		super.init(node, pickGroup);
+	public init(node: INode, pickPool: PickPool) {
+		super.init(node, pickPool);
 
-		this._pickingCollision = new PickingCollision(this.node, this.pickGroup);
+		this._boundsFocalLength = NaN;
+		this._boundsPixelRatio = NaN;
+
+		this._pickingCollision = new PickingCollision(this.node, this.pickPool);
 
 		this._boundingVolumePools = {};
 	}
@@ -184,7 +189,7 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 					if (!node.isDescendant(rootEntity))
 						continue;
 
-					if (this.pickGroup
+					if (this.pickPool
 						.getBoundsPicker(node)
 						._hitTestPointInternal(rootEntity, x, y, shapeFlag, true)
 					) {
@@ -258,6 +263,22 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 
 		return shapeHit;
 	}
+	private _validateViewBounds(): void {
+		const view = this.pickPool.view;
+		const focalLength = view.focalLength;
+		const pixelRatio = view.pixelRatio;
+
+		if (this._boundsFocalLength === focalLength &&
+			this._boundsPixelRatio === pixelRatio)
+			return;
+
+		this._boundsFocalLength = focalLength;
+		this._boundsPixelRatio = pixelRatio;
+		this._orientedBoxBoundsDirty[0] = true;
+		this._orientedBoxBoundsDirty[1] = true;
+		this._orientedSphereBoundsDirty[0] = true;
+		this._orientedSphereBoundsDirty[1] = true;
+	}
 
 	public _getBoxBoundsInternal(
 		invTargetMatrix: Matrix3D = null,
@@ -265,8 +286,10 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		fastFlag: boolean = true,
 		cache: Box = null,
 		target: Box = null): Box
+
 	// eslint-disable-next-line brace-style
-	{
+	{		
+		this._validateViewBounds();
 		if (this._invalid)
 			this._update();
 
@@ -404,6 +427,9 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		this._orientedBoxBoundsDirty[1] = true;
 		this._orientedSphereBoundsDirty[0] = true;
 		this._orientedSphereBoundsDirty[1] = true;
+
+		this._boundsFocalLength = NaN;
+		this._boundsPixelRatio = NaN;
 	}
 
 	public requestAbstraction(pickable: IPickable): _Pick_PickableBase {
@@ -455,7 +481,7 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 					if (!node.isDescendant(rootEntity))
 						continue;
 
-					if (this.pickGroup
+					if (this.pickPool
 						.getRaycastPicker(node)
 						._getCollisionInternal(globalRayPosition, globalRayDirection, true, true, null)
 					) {

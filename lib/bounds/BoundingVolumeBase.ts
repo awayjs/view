@@ -10,9 +10,14 @@ export class BoundingVolumeBase extends AbstractionBase {
 	protected _strokeFlag: boolean;
 	protected _fastFlag: boolean;
 	//protected _boundsPrimitive:Sprite;
+	private _boundsFocalLength: number = NaN;
+	private _boundsPixelRatio: number = NaN;
 
 	public init(targetCoordinateSpace: INode, pool: BoundingVolumePool): void {
 		super.init(targetCoordinateSpace, pool);
+
+		this._boundsFocalLength = NaN;
+		this._boundsPixelRatio = NaN;
 
 		const picker = pool.picker;
 		this._strokeFlag = pool.strokeFlag;
@@ -25,6 +30,7 @@ export class BoundingVolumeBase extends AbstractionBase {
 
 			while (targetEntity && targetEntity != targetCoordinateSpace) {
 				targetEntity.container.transform.addEventListener(TransformEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
+				targetEntity.container.transform.addEventListener(TransformEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
 				targetEntity = targetEntity.parent;
 			}
 
@@ -32,6 +38,32 @@ export class BoundingVolumeBase extends AbstractionBase {
 				targetCoordinateSpace.addEventListener(ContainerNodeEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
 
 		}
+	}
+
+	protected _ensureBoundsValid(): void {
+		const view = (<BoundingVolumePool> this._pool).picker.pickPool.view;
+		const focalLength = view.focalLength;
+		const pixelRatio = view.pixelRatio;
+
+		if (!this._invalid &&
+			this._boundsFocalLength === focalLength &&
+			this._boundsPixelRatio === pixelRatio)
+			return;
+
+		this._invalid = true;
+
+		try {
+			this._update();
+		} catch (error) {
+			// _update() clears _invalid in the base before the subclass completes.
+			// A failed calculation must remain eligible for retry.
+			this._invalid = true;
+			throw error;
+		}
+
+		// Commit the key only after the concrete volume calculation succeeds.
+		this._boundsFocalLength = focalLength;
+		this._boundsPixelRatio = pixelRatio;
 	}
 
 	public _onInvalidateMatrix3D(event: TransformEvent): void {
@@ -47,12 +79,16 @@ export class BoundingVolumeBase extends AbstractionBase {
 
 			while (targetEntity && targetEntity != targetCoordinateSpace) {
 				targetEntity.container?.transform.removeEventListener(TransformEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
+				targetEntity.container?.transform.removeEventListener(TransformEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
 				targetEntity = targetEntity.parent;
 			}
 
 			if (!targetEntity) //case when targetCoordinateSpace is not part of the same displaylist ancestry
 				targetCoordinateSpace.removeEventListener(ContainerNodeEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
 		}
+
+		this._boundsFocalLength = NaN;
+		this._boundsPixelRatio = NaN;
 
 		super.onClear();
 		//this._boundsPrimitive = null;

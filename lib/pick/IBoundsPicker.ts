@@ -1,6 +1,7 @@
 import { Box, Vector3D, Sphere, IEventDispatcher, Matrix3D } from '@awayjs/core';
 import { ContainerNode } from '../partition/ContainerNode';
 import { INode } from '../partition/INode';
+import type { PickPool } from '../PickGroup';
 
 /**
  * Provides an interface for picking objects that can pick 3d objects from a view or scene.
@@ -10,6 +11,8 @@ import { INode } from '../partition/INode';
 export interface IBoundsPicker extends IEventDispatcher
 {
 	node: ContainerNode;
+
+	readonly pickPool: PickPool;
 
 	_hitTestPointInternal(rootNode: INode, x: number, y: number, shapeFlag?: boolean, maskFlag?: boolean): boolean
 

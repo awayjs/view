@@ -13,10 +13,10 @@ import {
 
 import { IPartitionTraverser } from './IPartitionTraverser';
 import { INode } from './INode';
-import { PickGroup } from '../PickGroup';
+import { PickPool } from '../PickGroup';
 import { HierarchicalProperty } from '../base/HierarchicalProperty';
 import { IContainer } from '../base/IContainer';
-import { BlendMode, Settings as StageSettings, isNativeBlend } from '@awayjs/stage';
+import { BlendMode, Stage, Settings as StageSettings, isNativeBlend } from '@awayjs/stage';
 import { AlignmentMode } from '../base/AlignmentMode';
 import { OrientationMode } from '../base/OrientationMode';
 import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
@@ -24,6 +24,8 @@ import { View } from '../View';
 
 export class ContainerNode extends AbstractionBase implements INode {
 
+	public static boundsRevision: number = 0;
+	private static _nextScale9Revision: number = 0;
 	private static _nullTransform: Transform = new Transform();
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
@@ -31,10 +33,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
 	private _invalidateColorTransformEvent: ContainerNodeEvent;
 
-	private _localNode: ContainerNode;
-	private _pickObject: IContainer;
-	private _bitmapMaskNode: ContainerNode | undefined;
+	private _localViews: Record<number, View> = {};
+	private _pickObject: IContainer | undefined;
 	private _pickObjectNode: ContainerNode | undefined;
+	private _bitmapMaskNode: ContainerNode | undefined;
 	private _scrollRect: Rectangle;
 	private _scrollRectNode: ContainerNode;
 	private _renderToImage: boolean = false;
@@ -42,13 +44,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	private _position: Vector3D = new Vector3D();
 	private _positionDirty: boolean;
-	private _scale9Container: IContainer;
+	private _scale9Container: IContainer | null;
+	private _scale9Revision: number = 0;
 	private _matrix3D: Matrix3D = new Matrix3D();
 	private _colorTransform: ColorTransform;
 	private _inverseMatrix3D: Matrix3D;
 	private _inverseMatrix3DDirty: boolean = true;
 	private _orientationMatrix: Matrix3D;
-	private _maskDisabled: boolean = false;
 	private _transformDisabled: boolean = false;
 
 	private _invisible: boolean;
@@ -56,10 +58,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _mouseChildrenDisabled: boolean;
 	private _maskOwners: ContainerNode[];
 	private _masks: ContainerNode[] = [];
+	private _root: INode;
 
 	private _parent: ContainerNode | undefined;
-	private _root: ContainerNode;
-	protected _childNodes: Array<ContainerNode> = new Array<ContainerNode>();
+	private _invalidatingProperty: HierarchicalProperty | undefined;
+	private _propagatingProperty: HierarchicalProperty | undefined;
+	protected _childNodes: ContainerNode[] = [];
 	protected _numChildNodes: number = 0;
 
 	public _hierarchicalPropsDirty: HierarchicalProperty = HierarchicalProperty.ALL;
@@ -77,21 +81,20 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return this._useWeak ? (<WeakRef<IContainer>> this._asset).deref() : <IContainer> this._asset;
 	}
 
-	public get pickObjectNode(): ContainerNode {
-		const container = this.container;
-		if (this._pickObject != container.pickObject) {
-			this._pickObject = container.pickObject;
-
-			if (this._pickObject) {
-				this._pickObjectNode = this._pool.abstractions.getAbstraction<ContainerNode>(this._pickObject);
-
-				if (this._pickObject.pickObjectFromTimeline)
-					this._pickObjectNode.setParent(this);
-
-			} else {
+	public get pickObjectNode(): ContainerNode | undefined {
+		const pickObject = this.container.pickObject;
+		if (this._pickObject !== pickObject) {
+			if (this._pickObjectNode && this._pickObject?.pickObjectFromTimeline
+				&& this._pickObjectNode.parent === this)
 				this._pickObjectNode.setParent(undefined);
-				this._pickObjectNode = null;
-			}
+
+			this._pickObject = pickObject;
+			this._pickObjectNode = pickObject
+				? (<IContainer> this._pool).getNode(pickObject)
+				: undefined;
+			if (pickObject?.pickObjectFromTimeline)
+				this._pickObjectNode.setParent(this);
+
 		}
 
 		return this._pickObjectNode;
@@ -100,34 +103,37 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public get renderToImage(): boolean {
 		const { blendMode, filters, cacheAsBitmap } = this.container;
 
-		const renderToImage = this.isRenderable() && (
+		this._renderToImage = this.isRenderable() && (
 			cacheAsBitmap ||
 			filters && filters.length > 0 ||
-			(blendMode && blendMode !== BlendMode.NORMAL && (StageSettings.USE_NON_NATIVE_BLEND || isNativeBlend(blendMode)))
+			Boolean(blendMode && blendMode !== BlendMode.NORMAL && (StageSettings.USE_NON_NATIVE_BLEND || isNativeBlend(blendMode)))
 		);
 
-		if (this._renderToImage !== renderToImage) {
-			this._renderToImage = renderToImage;
-
 			if (!this._renderToImage)
-				this.clearLocalNode();
-		}
+				this._localViews = {};
 
 		return this._renderToImage;
 	}
 
 	public get bitmapMaskNode(): ContainerNode | undefined {
-		const container: IContainer = this.container;
-		const node: ContainerNode | undefined
-			 = container.mask ? (<View> this._pool).getNode(container.mask) : undefined;
+		const mask: IContainer | undefined = this.container.mask;
 
-		if (this.renderToImage && node?.renderToImage) {
-			if (this._bitmapMaskNode != node) {
-				this._bitmapMaskNode = node;
-				//this._bitmapMaskNode.setParent(this);
+		//early out for no scriptMask or no renderToImage on the container
+		if (mask && this.renderToImage) {
+			const node: ContainerNode = (<IContainer> this._pool).getNode(mask);
+
+			const bitmapMaskNode = node.renderToImage ? node : undefined;
+
+			if (this._bitmapMaskNode != bitmapMaskNode) {
+
+				if (this._bitmapMaskNode)
+					this._bitmapMaskNode.clear();
+
+				this._bitmapMaskNode = bitmapMaskNode;
 			}
 		} else if (this._bitmapMaskNode) {
-			//this._bitmapMaskNode.setParent(undefined);
+			this._bitmapMaskNode.clear();
+			
 			this._bitmapMaskNode = undefined;
 		}
 
@@ -142,7 +148,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._scrollRect = scrollRect;
 
 			if (this._scrollRect) {
-				this._scrollRectNode = (<View> this._pool).getNode(container.getScrollRectPrimitive());
+				this._scrollRectNode = (<IContainer> this._pool).getNode(container.getScrollRectPrimitive());
 
 				//this._scrollRectNode.container.scrollRect = this._scrollRect;
 				this._scrollRectNode.setParent(this);
@@ -159,44 +165,30 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return false;
 	}
 
-	public get view(): View {
-		return <View> this._pool;
-	}
-
-	public set maskDisabled(value: boolean) {
-		this._maskDisabled = value;
-	}
-
-	public get maskDisabled() {
-		return this._maskDisabled;
-	}
-
 	public set transformDisabled(value: boolean) {
 		if (this._transformDisabled == value)
 			return;
 
-		this._maskDisabled = value;
 		this._transformDisabled = value;
+		this.invalidateHierarchicalProperty(HierarchicalProperty.SCENE_TRANSFORM);
 	}
 
 	public get transformDisabled(): boolean {
 		return this._transformDisabled;
 	}
 
-	public getRoot(local: boolean = false): ContainerNode {
-		if (this._hierarchicalPropsDirty & HierarchicalProperty.ROOT) {
-			this._root = this._transformDisabled && local || !this._parent
-				? this
-				: this._parent.getRoot(local);
-		}
-
+	public get root(): INode {
 		return this._root;
+	}
+
+	public get scale9Revision(): number {
+		return this._scale9Revision;
 	}
 
 	public getScale9Container(): IContainer {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCALE9) {
 			const container: IContainer = this.container;
-			this._scale9Container = container.scale9Grid ? container : this._parent?.getScale9Container();
+			this._scale9Container = container.scale9Grid ? container : container.inheritScale9 === false ? null : this._parent?.getScale9Container();
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.SCALE9;
 		}
@@ -253,7 +245,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public getMatrix3D(): Matrix3D {
-		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM) {
+		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 			const container: IContainer = this.container;
 
 			if (!this._transformDisabled) {
@@ -286,7 +278,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 				this._matrix3D.copyFrom(ContainerNode._nullTransform.matrix3D);
 			}
 
-			this._hierarchicalPropsDirty ^= HierarchicalProperty.SCENE_TRANSFORM;
+			this._hierarchicalPropsDirty &= ~HierarchicalProperty.SCENE_TRANSFORM_POSITION;
 
 			//TODO: refactor controller API
 			if (container['_iController'])
@@ -388,13 +380,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._masks.length = len;
 
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = (<View> this._pool).getNode(timelineMasks[i]);
+				this._masks[i] = (<IContainer> this._pool).getNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
-				this._masks.push((<View> this._pool).getNode(scriptMask));
+				this._masks.push((<IContainer> this._pool).getNode(scriptMask));
 
 		} else if (scriptMask) {
-			this._masks = [(<View> this._pool).getNode(scriptMask)];
+			this._masks = [(<IContainer> this._pool).getNode(scriptMask)];
 		} else {
 			this._masks.length = 0;
 		}
@@ -408,15 +400,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public getMaskOwners(): ContainerNode[] {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.MASKS) {
 			const masks = this.getMasks(true);
-			this._maskOwners = this._maskDisabled
-				? null
-				: (this._parent?.getMaskOwners() && this.getMaskId() == -1)
-					? masks.length
-						? this._parent.getMaskOwners().concat([this])
-						: this._parent.getMaskOwners().concat()
-					: masks.length
-						? [this]
-						: null;
+			this._maskOwners = (this._parent?.getMaskOwners() && this.getMaskId() == -1)
+				? masks.length
+					? this._parent.getMaskOwners().concat([this])
+					: this._parent.getMaskOwners().concat()
+				: masks.length
+					? [this]
+					: null;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.MASKS;
 		}
@@ -509,25 +499,35 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return target;
 	}
 
-	public getBoundsPrimitive(_pickGroup: PickGroup): ContainerNode {
+	public getBoundsPrimitive(_pickPool: PickPool): ContainerNode {
 		return null;
 	}
 
-	public init(container: IContainer, pool: View) {
-		super.init(container, pool, true);
+	public init(container: IContainer, root: IContainer) {
+		ContainerNode.boundsRevision++;
+		super.init(container, root, true);
 
-		this._root = this;
+		this._scale9Container = null;
+		this._scale9Revision = 0;
+		this._positionDirty = true;
+		this._inverseMatrix3DDirty = true;
+		this._transformDisabled = false;
+		this._invalidatingProperty = undefined;
+		this._propagatingProperty = undefined;
+		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
+
+		// Publish before _initNode can recursively acquire children or this root.
+		container._containerNodes[root.id] = this;
+		this._root = container === root ? this : root.getNode(root);
 
 		container._initNode(this);
-
-		container._containerNodes[pool.id] = this;
-
-		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
 	}
 
-	public getLocalNode(): ContainerNode {
+	public getLocalView(stage: Stage): View {
 
-		if (!this._localNode) {
+		let view = this._localViews[stage.id];
+
+		if (!view) {
 			/**
 			* projection is not simple object
 			* not needed spawn it for every cached partition
@@ -543,31 +543,20 @@ export class ContainerNode extends AbstractionBase implements INode {
 			projection.transform.moveTo(0, 0, -1000);
 			projection.transform.lookAt(new Vector3D());
 
-			const view = new View(projection, this.view.stage);
+			view = this._localViews[stage.id] = new View(projection, stage);
 			view.backgroundAlpha = 0;
-
-			this._localNode = view.getNode(this.container);
-			this._localNode.transformDisabled = true;
-			this._localNode.setParent(this);
 		}
 
-		return this._localNode;
-	}
-
-	public clearLocalNode(): void {
-		if (this._localNode) {
-			this._localNode.onClear();
-			this._localNode = null;
-		}
+		return view;
 	}
 
 	public onClear(): void {
 		const container: IContainer = this.container;
 
 		if (container)
-			delete container._containerNodes[this.view.id];
+			delete container._containerNodes[this._pool.id];
 
-		this._localNode = null;
+		this._localViews = {};
 
 		this._maskOwners = null;
 
@@ -576,14 +565,18 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		this._masks.length = 0;
 
-		if (this._pickObject) {
-			this._pickObject = null;
+		if (this._pickObjectNode
+			&& this._pickObject?.pickObjectFromTimeline === true
+			&& this._pickObjectNode.parent === this)
 			this._pickObjectNode.setParent(undefined);
-			this._pickObjectNode = null;
-		}
 
-		// for (let i: number = 0; i < this._numChildNodes; i++)
-		// 	this._childNodes[i].onClear();
+		this._pickObject = undefined;
+		this._pickObjectNode = undefined;
+
+		if (this._bitmapMaskNode) {
+			this._bitmapMaskNode.clear();
+			this._bitmapMaskNode = undefined;
+		}
 
 		this._childNodes.length = 0;
 		this._numChildNodes = 0;
@@ -594,12 +587,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._isDragEntity = false;
 		this._positionDirty = false;
 		this._scale9Container = null;
-		this._inverseMatrix3DDirty = true;
-		this._maskDisabled = false;
+		this._scale9Revision = 0;
 		this._transformDisabled = false;
+		this._invalidatingProperty = undefined;
+		this._propagatingProperty = undefined;
+		this._root = null;
+		this._inverseMatrix3DDirty = true;
 
 		this._parent = null;
-		this._root = null;
 
 		super.clear();
 
@@ -618,35 +613,59 @@ export class ContainerNode extends AbstractionBase implements INode {
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
 
-		if (this._localNode)
-			this._localNode.clear();
-
 		for (let i: number = 0; i < this._numChildNodes; i++)
 			this._childNodes[i].clear();
 
 		if (this._pickObject)
 			this._pickObjectNode.clear();
+
+		if (this._bitmapMaskNode)
+			this._bitmapMaskNode.clear();
 	}
 
 	public isInFrustum(
 		_rootEntity: INode,
 		_planes: Array<Plane3D>,
 		_numPlanes: number,
-		_pickGroup: PickGroup
+		_pickPool: PickPool
 	): boolean {
 
 		return !this.isInvisible();
 	}
 
+	/**
+	 * The cause of the current abstraction notification, or undefined for
+	 * content invalidation. Scoped across synchronous onInvalidate callbacks.
+	 */
+	public get invalidatingProperty(): HierarchicalProperty | undefined {
+		return this._invalidatingProperty;
+	}
+
 	public invalidate(): void {
+		// Calls from assets/content are always full, including reentrant calls.
+		this._notifyInvalidation();
+	}
+
+	private _notifyInvalidation(property?: HierarchicalProperty): void {
+		ContainerNode.boundsRevision++;
+
 		if (this._invalid)
-			return;
+  			return;
 
-		this._invalid = true;
+		const previous = this._invalidatingProperty;
+		this._invalidatingProperty = property;
+		if (property !== HierarchicalProperty.SCENE_POSITION)
+			this._invalid = true;
 
-		super.invalidate();
+		try {
+			super.invalidate();
+		} finally {
+			this._invalidatingProperty = previous;
+		}
 
-		if (this._parent)
+		// Suppress only a redundant positional bounce, never a full child change.
+		if (this._parent && !(property === HierarchicalProperty.SCENE_POSITION
+			&& this._parent._propagatingProperty === HierarchicalProperty.SCENE_POSITION))
 			this._parent.invalidate();
 	}
 
@@ -669,7 +688,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		_rootEntity: INode,
 		_rayPosition: Vector3D,
 		_rayDirection: Vector3D,
-		_pickGroup: PickGroup
+		_pickPool: PickPool
 	): boolean {
 		return true;
 	}
@@ -708,10 +727,23 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		for (let i: number = 0; i < this._numChildNodes; i++)
 			this._childNodes[i].acceptTraverser(traverser);
+
+		// a bitmap mask is visited last, so renderers apply it over all other content of this node.
+		// Only this visit is flagged: any other visit of the mask node is rejected by its mask id.
+		const bitmapMaskNode: ContainerNode | undefined = this.bitmapMaskNode;
+		if (bitmapMaskNode) {
+			const previousMaskVisit = traverser.isBitmapMaskVisit;
+			traverser.isBitmapMaskVisit = true;
+			try {
+				bitmapMaskNode.acceptTraverser(traverser);
+			} finally {
+				traverser.isBitmapMaskVisit = previousMaskVisit;
+			}
+		}
 	}
 
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
-		const node = this._pool.abstractions.getAbstraction<ContainerNode>(entity);
+		const node = (<IContainer> this._pool).getNode(entity);
 
 		node.setParent(this);
 
@@ -782,41 +814,67 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return false;
 	}
 
-	public invalidateHierarchicalProperty(property: HierarchicalProperty): void {
+	public invalidateHierarchicalProperty(property: HierarchicalProperty, scale9Revision?: number): void {
+		ContainerNode.boundsRevision++;
+		const propertyDirty = (this._hierarchicalPropsDirty ^ property) & property;
+		const transformChange = !!(property & HierarchicalProperty.SCENE_TRANSFORM_POSITION);
+		let scale9Dirty = false;
 
-		const propertyDirty: number = (this._hierarchicalPropsDirty ^ property) & property;
-		if (!propertyDirty)
+		if (property & HierarchicalProperty.SCALE9) {
+			this._scale9Container = null;
+			if (scale9Revision === undefined)
+				scale9Revision = ++ContainerNode._nextScale9Revision;
+			scale9Dirty = this._scale9Revision !== scale9Revision;
+		}
+
+
+		if (!propertyDirty && !scale9Dirty && !transformChange)
 			return;
 
-		this._hierarchicalPropsDirty |= propertyDirty;
+		this._hierarchicalPropsDirty |= property;
+		if (scale9Dirty)
+			this._scale9Revision = scale9Revision!;
 
-		for (let i = 0; i < this._childNodes.length; ++i)
-			this._childNodes[i].invalidateHierarchicalProperty(property);
-
-		if (this._pickObjectNode)
-			this._pickObjectNode.invalidateHierarchicalProperty(property);
-
-		if (this._bitmapMaskNode)
-			this._bitmapMaskNode.invalidateHierarchicalProperty(property);
-
-		if (this._scrollRectNode)
-			this._scrollRectNode.invalidateHierarchicalProperty(property);
-
-		if (property & HierarchicalProperty.COLOR_TRANSFORM) {
-			this.dispatchEvent(this._invalidateColorTransformEvent
-				|| (this._invalidateColorTransformEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_COLOR_TRANSFORM)));
-		}
-
-		if (property & HierarchicalProperty.SCENE_TRANSFORM) {
+		// These must precede synchronous descendant callbacks.
+		if (transformChange) {
 			this._positionDirty = true;
 			this._inverseMatrix3DDirty = true;
-
-			this.dispatchEvent(this._invalidateMatrix3DEvent
-				|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D)));
-
 		}
 
-		this.invalidate();
+		const previousPropagation = this._propagatingProperty;
+		this._propagatingProperty = property;
+		try {
+			// Repeat transform propagation even when this node's bits are sticky.
+			for (let i = 0; i < this._childNodes.length; ++i)
+				this._childNodes[i].invalidateHierarchicalProperty(property, scale9Revision);
+			if (this._pickObjectNode)
+				this._pickObjectNode.invalidateHierarchicalProperty(property, scale9Revision);
+			if (this._scrollRectNode)
+				this._scrollRectNode.invalidateHierarchicalProperty(property, scale9Revision);
+
+			if (propertyDirty && (property & HierarchicalProperty.COLOR_TRANSFORM))
+				this.dispatchEvent(this._invalidateColorTransformEvent
+					|| (this._invalidateColorTransformEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_COLOR_TRANSFORM)));
+
+			if (transformChange)
+				this.dispatchEvent(this._invalidateMatrix3DEvent
+					|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D)));
+
+			this._notifyInvalidation(property);
+		} finally {
+			this._propagatingProperty = previousPropagation;
+		}
+
+		if (transformChange) {
+			const container = this.container;
+			if ((property & HierarchicalProperty.SCENE_POSITION)
+				&& (container.mask || (container.timelineMasks && container.timelineMasks.length)))
+				this.invalidate();
+			container._maskedOwners?.forEach((owner) => {
+				for (const key in owner._containerNodes)
+					owner._containerNodes[key].invalidate();
+			});
+		}
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {

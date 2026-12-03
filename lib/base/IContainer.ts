@@ -1,4 +1,4 @@
-import { IAsset, Matrix3D, Rectangle, Transform } from '@awayjs/core';
+import { IAbstractionPool, IAsset, Matrix3D, Rectangle, Transform, WeakAssetSet } from '@awayjs/core';
 import { BlendMode } from '@awayjs/stage';
 
 import { BoundingVolumeType } from '../bounds/BoundingVolumeType';
@@ -8,9 +8,13 @@ import { AlignmentMode } from './AlignmentMode';
 import { IEntity } from './IEntity';
 import { OrientationMode } from './OrientationMode';
 
-export interface IContainer extends IAsset
+export interface IContainer extends IAsset, IAbstractionPool
 {
+	readonly id: number;
+	
 	_containerNodes: Record<number, ContainerNode>;
+
+	getNode(container: IContainer): ContainerNode;
 
 	pickObjectFromTimeline: boolean;
 
@@ -38,6 +42,8 @@ export interface IContainer extends IAsset
 
 	scale9Grid: Rectangle;
 
+	readonly inheritScale9?: boolean;
+
 	getEntity(): IEntity;
 
 	getMouseCursor(): string;
@@ -53,6 +59,13 @@ export interface IContainer extends IAsset
 	mask: IContainer | undefined;
 
 	timelineMasks: IContainer[] | undefined;
+
+	// Display objects that use this object as a script or timeline mask.
+	// A shared timeline mask has more than one entry.
+	// Named separately from ContainerNode._maskOwners (ancestor nodes
+	// whose masks apply to this node). WeakAssetSet so a disposed owner
+	// can be collected.
+	_maskedOwners: WeakAssetSet<IContainer> | undefined;
 
 	blendMode: BlendMode;
 

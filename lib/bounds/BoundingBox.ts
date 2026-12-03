@@ -29,8 +29,7 @@ export class BoundingBox extends BoundingVolumeBase {
 	 * @inheritDoc
 	 */
 	public isInFrustum(planes: Array<Plane3D>, numPlanes: number): boolean {
-		if (this._invalid)
-			this._update();
+		this._ensureBoundsValid();
 
 		if (this._box == null)
 			return;
@@ -54,8 +53,7 @@ export class BoundingBox extends BoundingVolumeBase {
 	}
 
 	public rayIntersection(position: Vector3D, direction: Vector3D, targetNormal: Vector3D): number {
-		if (this._invalid)
-			this._update();
+		this._ensureBoundsValid();
 
 		if (this._box == null)
 			return -1;
@@ -64,13 +62,13 @@ export class BoundingBox extends BoundingVolumeBase {
 	}
 
 	public getBox(): Box {
-		if (this._invalid)
-			this._update();
+		this._ensureBoundsValid();
 
 		return this._box;
 	}
 
 	public classifyToPlane(plane: Plane3D): number {
+		this._ensureBoundsValid();
 		let a: number = plane.a;
 		let b: number = plane.b;
 		let c: number = plane.c;

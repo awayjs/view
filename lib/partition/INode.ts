@@ -3,7 +3,7 @@ import { IAbstraction, Plane3D, Vector3D } from '@awayjs/core';
 import { ContainerNode } from './ContainerNode';
 
 import { IPartitionTraverser } from './IPartitionTraverser';
-import { PickGroup } from '../PickGroup';
+import { PickPool } from '../PickGroup';
 import { IContainer } from '../base/IContainer';
 import { View } from '../View';
 
@@ -15,7 +15,7 @@ import { View } from '../View';
  */
 export interface INode extends IAbstraction
 {
-	readonly view: View;
+	readonly root: INode;
 
 	//bounds:BoundingVolumeBase;
 
@@ -29,7 +29,7 @@ export interface INode extends IAbstraction
 
 	_collectionMark: number;
 
-	isInFrustum(rootEntity: INode, planes: Array<Plane3D>, numPlanes: number, pickGroup: PickGroup): boolean;
+	isInFrustum(rootEntity: INode, planes: Array<Plane3D>, numPlanes: number, pickPool: PickPool): boolean;
 
 	isRenderable(): boolean;
 
@@ -37,11 +37,9 @@ export interface INode extends IAbstraction
 
 	getMaskId(): number;
 
-	getRoot(): INode;
+	getBoundsPrimitive(pickPool: PickPool): ContainerNode;
 
-	getBoundsPrimitive(pickGroup: PickGroup): ContainerNode;
-
-	isIntersectingRay(rootEntity: INode, rayPosition: Vector3D, rayDirection: Vector3D, pickGroup: PickGroup): boolean;
+	isIntersectingRay(rootEntity: INode, rayPosition: Vector3D, rayDirection: Vector3D, pickPool: PickPool): boolean;
 
 	acceptTraverser(traverser: IPartitionTraverser);
 
