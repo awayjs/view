@@ -52,6 +52,8 @@ export interface IContainer extends IAsset
 
 	mask: IContainer | undefined;
 
+	readonly parent: IContainer | null;
+
 	timelineMasks: IContainer[] | undefined;
 
 	// Display objects that use this object as a script or timeline mask.

@@ -121,16 +121,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const mask: IContainer | undefined = this.container.mask;
 
 		// A bitmap mask is a mask that itself renders to an image.
-		// When maskDisabled (a cache local root), take the node from the
-		// outer PartitionNode so it is the parented scene node with an
-		// absolute matrix. The local PartitionNode would create an
-		// unparented node whose matrix is only the mask's local one,
-		// baking it in the wrong space.
 		if (mask && this.renderToImage && ContainerNode._containerRendersToImage(mask)) {
-			const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
-				? <PartitionNode> this._parent._pool
-				: <PartitionNode> this._pool;
-			const node: ContainerNode = partitionNode.getNode(mask);
+			const node: ContainerNode = this._getMaskNode(mask);
 
 			this._bitmapMaskNode = node.renderToImage ? node : undefined;
 		} else if (this._bitmapMaskNode) {
@@ -355,25 +347,19 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const container: IContainer = this.container;
 		const scriptMask: IContainer | undefined = this.bitmapMaskNode ? undefined : container.mask;
 		const timelineMasks: IContainer[] | undefined = container.timelineMasks;
-		// When maskDisabled, take mask nodes from the outer PartitionNode
-		// so a mask outside the cache is the parented scene node with an
-		// absolute matrix.
-		const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
-			? <PartitionNode> this._parent._pool
-			: <PartitionNode> this._pool;
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = partitionNode.getNode(timelineMasks[i]);
+				this._masks[i] = this._getMaskNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
-				this._masks.push(partitionNode.getNode(scriptMask));
+				this._masks.push(this._getMaskNode(scriptMask));
 
 		} else if (scriptMask) {
-			this._masks = [partitionNode.getNode(scriptMask)];
+			this._masks = [this._getMaskNode(scriptMask)];
 		} else {
 			this._masks.length = 0;
 		}
@@ -383,11 +369,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		// Own masks only: a non-descendant is baked into this cache but
 		// does not move with it. Inherited ancestor masks stay on the quad
-		// and are not listed here. When maskDisabled, masks come from the
-		// outer pool, so test against the outer scene node (this._parent),
-		// which shares this container. A sibling mask has the same parent
-		// container as that node, and also moves with that parent, so it
-		// is not independent.
+		// and are not listed here. When maskDisabled, test against the
+		// outer node (this._parent), which shares this container. A sibling
+		// mask has the same parent container as that node, and also moves
+		// with that parent, so it is not independent.
 		this._hasIndependentOwnMask = false;
 		this._hasSiblingMaskInParent = false;
 		const ancestor: ContainerNode = (this.maskDisabled && this._parent)
@@ -405,6 +390,34 @@ export class ContainerNode extends AbstractionBase implements INode {
 		}
 
 		return this._masks;
+	}
+
+	/**
+	 * The node of a mask in this hierarchy. Nodes are built for a whole
+	 * subtree at once, so a mask inside this tree (e.g. inside the same
+	 * cache) already has a node in this PartitionNode. A mask outside it,
+	 * at any cache depth, takes its parented node from the global
+	 * PartitionNode, which holds every container under the global
+	 * container. The chain of an orphaned mask never reaches a hierarchy,
+	 * so its top ancestor has no node: building that ancestor's node builds
+	 * the chain below it, so the mask follows the chain's transforms.
+	 */
+	private _getMaskNode(mask: IContainer): ContainerNode {
+		const partitionNode: PartitionNode = mask._containerNodes[this._pool.id]
+			? this.partitionNode
+			: this.partitionNode.globalNode.partitionNode;
+
+		if (!mask._containerNodes[partitionNode.id]) {
+			let top: IContainer = mask;
+
+			while (top.parent)
+				top = top.parent;
+
+			if (!Object.keys(top._containerNodes).length)
+				partitionNode.getNode(top);
+		}
+
+		return partitionNode.getNode(mask);
 	}
 
 	/**
