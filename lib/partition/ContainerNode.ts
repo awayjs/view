@@ -418,14 +418,14 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const root: IContainer = this.partitionNode.root;
 
 		let top: IContainer = mask;
-		let inPartition: boolean = top === root;
+		let inPartitionNode: boolean = top === root;
 
 		while (top.parent) {
 			top = top.parent;
-			inPartition ||= top === root;
+			inPartitionNode ||= top === root;
 		}
 
-		if (inPartition)
+		if (inPartitionNode)
 			return this.partitionNode.getNode(mask);
 
 		for (const id in top._containerNodes) {
