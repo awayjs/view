@@ -581,15 +581,15 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
+			this._localNode.setParent(this);
 		}
-
-		this._localNode.setParent(this);
 
 		return this._localNode;
 	}
 
 	public clearLocalNode(): void {
 		if (this._localNode) {
+			this._localNode.setParent(undefined);
 			this._localNode.onClear();
 			this._localNode = null;
 		}
@@ -627,9 +627,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObjectNode.setParent(undefined);
 			this._pickObjectNode = null;
 		}
-
-		for (let i: number = 0; i < this._numChildNodes; i++)
-			this._childNodes[i].onClear();
 
 		this._childNodes.length = 0;
 		this._numChildNodes = 0;
