@@ -403,8 +403,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 * ancestor is not the global container of any Partition, even when it
 	 * has a node (e.g. from a bounds read), and nodes made for the mask or
 	 * its ancestors before then are left unparented. Building the node of
-	 * the top ancestor parents the nodes below it, so the mask follows the
-	 * chain's transforms.
+	 * the top ancestor parents the nodes below it, composing the chain's
+	 * transforms for the mask. The top ancestor is not notified of later
+	 * changes, so moving it does not recompose the mask.
 	 */
 	private _getMaskNode(mask: IContainer): ContainerNode {
 		const globalNode: PartitionNode = this.partitionNode.globalNode.partitionNode;
@@ -425,8 +426,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 			isHierarchyRoot ||= node === node.partitionNode.globalNode;
 		}
 
-		if (!isHierarchyRoot)
+		if (!isHierarchyRoot) {
 			globalNode.getNode(top);
+
+			delete top._containerNodes[globalNode.id];
+		}
 
 		return globalNode.getNode(mask);
 	}
