@@ -249,7 +249,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 			if (container.scrollRect && !this.transformDisabled)
 				this._matrix3D.prependTranslation(-container.scrollRect.x, -container.scrollRect.y, 0);
 
-
 			this._hierarchicalPropsDirty &= ~HierarchicalProperty.SCENE_TRANSFORM_POSITION;
 
 			//TODO: refactor controller API
@@ -299,7 +298,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			if (!this._colorTransform)
 				this._colorTransform = new ColorTransform();
 
-			const colorTransform = this.transformDisabled? ContainerNode.nullColorTransform : container.transform.colorTransform;
+			const colorTransform = this.transformDisabled ? ContainerNode.nullColorTransform : container.transform.colorTransform;
 			if (this._parent && this._parent.getColorTransform()) {
 				this._colorTransform.copyFrom(this._parent.getColorTransform());
 				// we MUST prepend real transform in cached phase, but reset in cached image render phase
