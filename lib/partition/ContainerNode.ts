@@ -399,7 +399,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 *
 	 * If that walk meets this PartitionNode's root container, the mask
 	 * is inside this hierarchy — the scene, or a cache local tree —
-	 * and the node comes from this PartitionNode.
+	 * and the node comes from this PartitionNode; the walk returns
+	 * then, without continuing to the top ancestor.
 	 *
 	 * If the top ancestor is the global container of any Partition,
 	 * the mask is in a hierarchy and the node comes from this
@@ -418,15 +419,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const root: IContainer = this.partitionNode.root;
 
 		let top: IContainer = mask;
-		let inPartitionNode: boolean = top === root;
+
+		if (top === root)
+			return this.partitionNode.getNode(mask);
 
 		while (top.parent) {
 			top = top.parent;
-			inPartitionNode ||= top === root;
-		}
 
-		if (inPartitionNode)
-			return this.partitionNode.getNode(mask);
+			if (top === root)
+				return this.partitionNode.getNode(mask);
+		}
 
 		for (const id in top._containerNodes) {
 			const node: ContainerNode = top._containerNodes[id];
