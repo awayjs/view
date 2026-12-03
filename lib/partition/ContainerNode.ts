@@ -21,6 +21,7 @@ import { AlignmentMode } from '../base/AlignmentMode';
 import { OrientationMode } from '../base/OrientationMode';
 import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
 import { View } from '../View';
+import { PartitionNode } from './PartitionNode';
 
 export class ContainerNode extends AbstractionBase implements INode {
 
@@ -29,9 +30,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public static nullColorTransform = new ColorTransform();
 
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
+	private _invalidatePositionEvent: ContainerNodeEvent;
+	private _invalidateColorTransformEvent: ContainerNodeEvent;
 
 	private _localView: View | undefined;
-	private _pickObject: IContainer
+	private _localNode: ContainerNode;
+	private _pickObject: IContainer;
 	private _pickObjectNode: ContainerNode | undefined;
 	private _bitmapMaskNode: ContainerNode | undefined;
 	private _scrollRect: Rectangle;
@@ -47,16 +51,17 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _inverseMatrix3D: Matrix3D;
 	private _inverseMatrix3DDirty: boolean = true;
 	private _orientationMatrix: Matrix3D;
-	private _transformDisabled: boolean = false;
+	public transformDisabled: boolean = false;
+	public maskDisabled: boolean = false;
 
 	private _invisible: boolean;
 	private _maskId: number = -1;
 	private _mouseChildrenDisabled: boolean;
 	private _maskOwners: ContainerNode[];
 	private _masks: ContainerNode[] = [];
-	private _recacheOnPosition: boolean = false;
-	private _recacheOnPositionDirty: boolean = true;
-	private _root: INode;
+	private _hasIndependentOwnMask: boolean = false;
+	private _hasSiblingMaskInParent: boolean = false;
+	private _recacheSiblingMask: boolean = false;
 
 	private _parent: ContainerNode | undefined;
 	private _invalidatingProperty: HierarchicalProperty | undefined;
@@ -70,37 +75,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return this._parent;
 	}
 
-	/**
-	 * True when a SCENE_POSITION should recache: an independent stencil
-	 * mask (not a descendant of this node) is present. Computed when a
-	 * CacheRenderer requests it. The dirty flag is set when getMaskOwners
-	 * rebuilds the chain, and on recycle. The getter calls getMaskOwners
-	 * only when that flag is set, so a read during IHP does not rebuild
-	 * or clear MASKS mid-notify.
-	 */
-	public get recacheOnPosition(): boolean {
-		if (this._recacheOnPositionDirty) {
-			const chain = this.getMaskOwners();
-			let recache = false;
-			if (chain) {
-				for (let i = 0; i < chain.length; i++) {
-					const list = chain[i].getMasks();
-					for (let j = 0; j < list.length; j++) {
-						if (!list[j].isDescendant(this)) {
-							recache = true;
-							break;
-						}
-					}
-					if (recache)
-						break;
-				}
-			}
-			this._recacheOnPosition = recache;
-			this._recacheOnPositionDirty = false;
-		}
-		return this._recacheOnPosition;
-	}
-
 	public get container(): IContainer {
 		return this._useWeak ? (<WeakRef<IContainer>> this._asset).deref() : <IContainer> this._asset;
 	}
@@ -111,7 +85,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObject = container.pickObject;
 
 			if (this._pickObject) {
-				this._pickObjectNode = (<IContainer> this._pool).getNode(this._pickObject);
+				this._pickObjectNode = (<PartitionNode> this._pool).getNode(this._pickObject);
 
 				if (this._pickObject.pickObjectFromTimeline)
 					this._pickObjectNode.setParent(this);
@@ -126,38 +100,40 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public get renderToImage(): boolean {
-		const { blendMode, filters, cacheAsBitmap } = this.container;
-		this._renderToImage = this.isRenderable() && (
-			cacheAsBitmap ||
-			filters && filters.length > 0 ||
-			Boolean(blendMode && blendMode !== BlendMode.NORMAL && (StageSettings.USE_NON_NATIVE_BLEND || isNativeBlend(blendMode)))
-		);
+		this._renderToImage = this.isRenderable() && ContainerNode._containerRendersToImage(this.container);
 
-		if (!this._renderToImage)
+		if (!this._renderToImage) {
 			this._localView = undefined;
+			this.clearLocalNode();
+		}
 
 		return this._renderToImage;
+	}
+
+	private static _containerRendersToImage(container: IContainer): boolean {
+		const { blendMode, filters, cacheAsBitmap } = container;
+		return !!(cacheAsBitmap
+			|| (filters && filters.length > 0)
+			|| (blendMode && blendMode !== BlendMode.NORMAL && (StageSettings.USE_NON_NATIVE_BLEND || isNativeBlend(blendMode))));
 	}
 
 	public get bitmapMaskNode(): ContainerNode | undefined {
 		const mask: IContainer | undefined = this.container.mask;
 
-		//early out for no scriptMask or no renderToImage on the container
-		if (mask && this.renderToImage) {
-			const node: ContainerNode = (<IContainer> this._pool).getNode(mask);
+		// A bitmap mask is a mask that itself renders to an image.
+		// When maskDisabled (a cache local root), take the node from the
+		// outer PartitionNode so it is the parented scene node with an
+		// absolute matrix. The local PartitionNode would create an
+		// unparented node whose matrix is only the mask's local one,
+		// baking it in the wrong space.
+		if (mask && this.renderToImage && ContainerNode._containerRendersToImage(mask)) {
+			const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
+				? <PartitionNode> this._parent._pool
+				: <PartitionNode> this._pool;
+			const node: ContainerNode = partitionNode.getNode(mask);
 
-			const bitmapMaskNode = node.renderToImage ? node : undefined;
-
-			if (this._bitmapMaskNode != bitmapMaskNode) {
-
-				if (this._bitmapMaskNode)
-					this._bitmapMaskNode.clear();
-
-				this._bitmapMaskNode = bitmapMaskNode;
-			}
+			this._bitmapMaskNode = node.renderToImage ? node : undefined;
 		} else if (this._bitmapMaskNode) {
-			this._bitmapMaskNode.clear();
-
 			this._bitmapMaskNode = undefined;
 		}
 
@@ -172,7 +148,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._scrollRect = scrollRect;
 
 			if (this._scrollRect) {
-				this._scrollRectNode = (<IContainer> this._pool).getNode(container.getScrollRectPrimitive());
+				this._scrollRectNode = (<PartitionNode> this._pool).getNode(container.getScrollRectPrimitive());
 
 				//this._scrollRectNode.container.scrollRect = this._scrollRect;
 				this._scrollRectNode.setParent(this);
@@ -189,19 +165,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return false;
 	}
 
-	public set transformDisabled(value: boolean) {
-		if (this._transformDisabled == value)
-			return;
-
-		this._transformDisabled = value;
-	}
-
-	public get transformDisabled(): boolean {
-		return this._transformDisabled;
-	}
-
-	public get root(): INode {
-		return this._root;
+	public get partitionNode(): PartitionNode {
+		return <PartitionNode> this._pool;
 	}
 
 	public getScale9Container(): IContainer {
@@ -267,35 +232,31 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 			const container: IContainer = this.container;
 
-			if (!this._transformDisabled) {
-				this._matrix3D.copyFrom(container.transform.matrix3D);
+			this._matrix3D.copyFrom(this.transformDisabled ? ContainerNode._nullTransform.matrix3D : container.transform.matrix3D);
 
-				if (container._registrationMatrix3D) {
+			if (container._registrationMatrix3D && !this.transformDisabled) {
 
-					this._matrix3D.prepend(container._registrationMatrix3D);
+				this._matrix3D.prepend(container._registrationMatrix3D);
 
-					if (container.alignmentMode != AlignmentMode.REGISTRATION_POINT) {
-						this._matrix3D.appendTranslation(
-							-container._registrationMatrix3D._rawData[12] * container.transform.scale.x,
-							-container._registrationMatrix3D._rawData[13] * container.transform.scale.y,
-							-container._registrationMatrix3D._rawData[14] * container.transform.scale.z);
-					}
+				if (container.alignmentMode != AlignmentMode.REGISTRATION_POINT) {
+					this._matrix3D.appendTranslation(
+						-container._registrationMatrix3D._rawData[12] * container.transform.scale.x,
+						-container._registrationMatrix3D._rawData[13] * container.transform.scale.y,
+						-container._registrationMatrix3D._rawData[14] * container.transform.scale.z);
 				}
-
-				if (this._parent)
-					this._matrix3D.append(this._parent.getMatrix3D());
-
-				// scrollRect-masks are childs of the object that have the scrollRect applied
-				// to support scrolling we need to:
-				// 		- move objects with scrollRect by negative scrollRect position
-				// 		- move scrollRect-masks by positive scrollRect position
-
-				if (container.scrollRect)
-					this._matrix3D.prependTranslation(-container.scrollRect.x, -container.scrollRect.y, 0);
-
-			} else {
-				this._matrix3D.copyFrom(ContainerNode._nullTransform.matrix3D);
 			}
+
+			if (this._parent)
+				this._matrix3D.append(this._parent.getMatrix3D());
+
+			// scrollRect-masks are childs of the object that have the scrollRect applied
+			// to support scrolling we need to:
+			// 		- move objects with scrollRect by negative scrollRect position
+			// 		- move scrollRect-masks by positive scrollRect position
+
+			if (container.scrollRect && !this.transformDisabled)
+				this._matrix3D.prependTranslation(-container.scrollRect.x, -container.scrollRect.y, 0);
+
 
 			this._hierarchicalPropsDirty &= ~HierarchicalProperty.SCENE_TRANSFORM_POSITION;
 
@@ -346,12 +307,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 			if (!this._colorTransform)
 				this._colorTransform = new ColorTransform();
 
+			const colorTransform = this.transformDisabled? ContainerNode.nullColorTransform : container.transform.colorTransform;
 			if (this._parent && this._parent.getColorTransform()) {
 				this._colorTransform.copyFrom(this._parent.getColorTransform());
 				// we MUST prepend real transform in cached phase, but reset in cached image render phase
-				this._colorTransform.prepend(container.transform.colorTransform);
+				this._colorTransform.prepend(colorTransform);
 			} else {
-				this._colorTransform.copyFrom(container.transform.colorTransform);
+				this._colorTransform.copyFrom(colorTransform);
 			}
 
 			/*
@@ -393,19 +355,25 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const container: IContainer = this.container;
 		const scriptMask: IContainer | undefined = this.bitmapMaskNode ? undefined : container.mask;
 		const timelineMasks: IContainer[] | undefined = container.timelineMasks;
+		// When maskDisabled, take mask nodes from the outer PartitionNode
+		// so a mask outside the cache is the parented scene node with an
+		// absolute matrix.
+		const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
+			? <PartitionNode> this._parent._pool
+			: <PartitionNode> this._pool;
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = (<IContainer> this._pool).getNode(timelineMasks[i]);
+				this._masks[i] = partitionNode.getNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
-				this._masks.push((<IContainer> this._pool).getNode(scriptMask));
+				this._masks.push(partitionNode.getNode(scriptMask));
 
 		} else if (scriptMask) {
-			this._masks = [(<IContainer> this._pool).getNode(scriptMask)];
+			this._masks = [partitionNode.getNode(scriptMask)];
 		} else {
 			this._masks.length = 0;
 		}
@@ -413,38 +381,70 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (this.scrollRect)
 			this._masks.push(this._scrollRectNode);
 
+		// Own masks only: a non-descendant is baked into this cache but
+		// does not move with it. Inherited ancestor masks stay on the quad
+		// and are not listed here. When maskDisabled, masks come from the
+		// outer pool, so test against the outer scene node (this._parent),
+		// which shares this container. A sibling mask has the same parent
+		// container as that node, and also moves with that parent, so it
+		// is not independent.
+		this._hasIndependentOwnMask = false;
+		this._hasSiblingMaskInParent = false;
+		const ancestor: ContainerNode = (this.maskDisabled && this._parent)
+			? this._parent
+			: this;
+		for (let i = 0; i < this._masks.length; i++) {
+			const mask: ContainerNode = this._masks[i];
+			if (ancestor.parent && mask.parent
+				&& mask.parent.container === ancestor.parent.container) {
+				this._hasSiblingMaskInParent = true;
+			} else if (!mask.isDescendant(ancestor)) {
+				this._hasIndependentOwnMask = true;
+				break;
+			}
+		}
+
 		return this._masks;
+	}
+
+	/**
+	 * True when an own mask (see getMasks) is not a descendant of this node,
+	 * or of the outer scene node when maskDisabled, and is not a sibling
+	 * of that node (same parent container).
+	 * Stored when the mask list is rebuilt; do not recompute on read.
+	 */
+	public get hasIndependentOwnMask(): boolean {
+		return this._hasIndependentOwnMask;
+	}
+
+	/**
+	 * True when a sibling mask in the parent did not inherit this
+	 * SCENE_POSITION walk, so the cache moved relative to it and must recache.
+	 * Recorded at IHP; do not recompute on read.
+	 */
+	public get recacheSiblingMask(): boolean {
+		return this._recacheSiblingMask;
 	}
 
 	public getMaskOwners(): ContainerNode[] {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.MASKS) {
 			const masks = this.getMasks(true);
-			this._maskOwners = (this._parent?.getMaskOwners() && this.getMaskId() == -1)
-				? masks.length
-					? this._parent.getMaskOwners().concat([this])
-					: this._parent.getMaskOwners().concat()
-				: masks.length
-					? [this]
-					: null;
-
-			this._recacheOnPositionDirty = true;
+			// maskDisabled (set on a cache local root): keep this node's
+			// own masks, but do not inherit a parent's.
+			this._maskOwners = this.maskDisabled
+				? (masks.length ? [this] : null)
+				: (this._parent?.getMaskOwners() && this.getMaskId() == -1)
+					? masks.length
+						? this._parent.getMaskOwners().concat([this])
+						: this._parent.getMaskOwners().concat()
+					: masks.length
+						? [this]
+						: null;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.MASKS;
 		}
 
 		return this._maskOwners;
-	}
-
-	private _invalidateAppliedMaskOwners(): void {
-		const owners = this.container._maskOwners;
-		if (!owners)
-			return;
-		owners.forEach((asset) => {
-			const owner = asset._containerNodes[this._pool.id];
-			if (!owner || this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION && this.isDescendant(owner))
-				return;
-			owner.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
-		});
 	}
 
 	/**
@@ -536,15 +536,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return null;
 	}
 
-	public init(container: IContainer, root: IContainer) {
-		super.init(container, root, true);
-
-		//a root node is its own root
-		this._root = (container == root) ? this : root.getNode(root);
+	public init(container: IContainer, partitionNode: PartitionNode) {
+		super.init(container, partitionNode, true);
 
 		container._initNode(this);
 
-		container._containerNodes[root.id] = this;
+		container._containerNodes[partitionNode.id] = this;
 
 		this._hierarchicalPropsDirty = HierarchicalProperty.ALL;
 	}
@@ -574,20 +571,54 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return this._localView;
 	}
 
+	public getLocalNode(): ContainerNode {
+		if (!this._localNode) {
+			const partitionNode = <PartitionNode> this._pool;
+			const container = this.container;
+			const local = partitionNode.partition.getNode(container);
+
+			this._localNode = local.getNode(container);
+
+			this._localNode.maskDisabled = true;
+			this._localNode.transformDisabled = true;
+			this._localNode.setParent(this);
+		}
+
+		return this._localNode;
+	}
+
+	public clearLocalNode(): void {
+		if (this._localNode) {
+			this._localNode.setParent(undefined);
+			this._localNode.onClear();
+			this._localNode = null;
+		}
+	}
+
 	public onClear(): void {
 		const container: IContainer = this.container;
+
+		// Notify owners before this node is unregistered.
+		this._invalidateAppliedMaskOwners();
+
+		if (this._bitmapMaskNode) {
+			this._bitmapMaskNode.clear();
+			this._bitmapMaskNode = undefined;
+		}
 
 		if (container)
 			delete container._containerNodes[this._pool.id];
 
 		this._localView = null;
+		// Release the local tree (and its nested local nodes) back to the pool.
+		this.clearLocalNode();
 
 		this._maskOwners = null;
-		this._recacheOnPosition = false;
-		this._recacheOnPositionDirty = true;
-
-		// for (let i: number = 0; i < this._masks.length; i++)
-		// 	this._masks[i].onClear();
+		this._hasIndependentOwnMask = false;
+		this._hasSiblingMaskInParent = false;
+		this._recacheSiblingMask = false;
+		this.transformDisabled = false;
+		this.maskDisabled = false;
 
 		this._masks.length = 0;
 
@@ -595,11 +626,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObject = null;
 			this._pickObjectNode.setParent(undefined);
 			this._pickObjectNode = null;
-		}
-
-		if (this._bitmapMaskNode) {
-			this._bitmapMaskNode.clear();
-			this._bitmapMaskNode = undefined;
 		}
 
 		this._childNodes.length = 0;
@@ -625,9 +651,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public clear(): void {
+		// The owner list is rebuilt on the next getMaskOwners.
 		this._maskOwners = null;
-		this._recacheOnPosition = false;
-		this._recacheOnPositionDirty = true;
+		this._hierarchicalPropsDirty |= HierarchicalProperty.MASKS;
+		this._hasIndependentOwnMask = false;
+		this._hasSiblingMaskInParent = false;
+		this._recacheSiblingMask = false;
 		// Owners must be notified while this node's abstractions are
 		// still intact; after super.clear() a MASKS invalidation can
 		// re-enter a half-cleared renderer.
@@ -637,6 +666,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
+
+		// Drop the local tree so the next getLocalNode builds a fresh one.
+		this.clearLocalNode();
 
 		for (let i: number = 0; i < this._numChildNodes; i++)
 			this._childNodes[i].clear();
@@ -678,15 +710,56 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		super.invalidate();
 
-		// The parent is already propagating this move, so the child's
-		// call back is redundant.
-		if (this._parent && this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION)
+		// A scene node skips a parent that is already propagating
+		// SCENE_POSITION. A local root must always bubble: an invalidated
+		// CacheRenderer has to invalidate its parent renderer as well.
+		if (this._parent && (this.maskDisabled || this._parent._invalidatingProperty !== HierarchicalProperty.SCENE_POSITION))
 			this._parent.invalidate();
 
-		// A MASKS change doesn't change a mask's shape or position, so
-		// owners don't need re-dirtying.
-		if (this._invalidatingProperty !== HierarchicalProperty.MASKS)
-			this._invalidateAppliedMaskOwners();
+		// A mask node (scene or local) notifies the same-pool owner so a
+		// baked sibling or shared mask invalidates the CacheRenderer. Inside
+		// masks already reach it through the scene tree; this covers own
+		// masks that are not descendants of the owner. Skip when the owner
+		// is already in an IHP walk (an inside mask would otherwise re-enter),
+		// when a descendant reports a position-only move, or when this mask
+		// shares a parent container with the owner and that parent is in a
+		// SCENE_POSITION walk (the mask moves with that parent).
+		this._invalidateAppliedMaskOwners();
+	}
+
+	private _invalidateAppliedMaskOwners(): void {
+		const container = this.container;
+		const owners = container?._maskOwners;
+		if (!owners)
+			return;
+		owners.forEach((asset) => {
+			const owner = asset._containerNodes[this._pool.id];
+			if (!owner
+				|| owner._invalidatingProperty !== undefined
+				|| (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION && this.isDescendant(owner)))
+				return;
+			// A sibling mask shares the owner's parent container and moves
+			// with that parent when the parent is in this SCENE_POSITION walk.
+			if (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION
+				&& this._parent && owner.parent
+				&& this._parent.container === owner.parent.container
+				&& this._parent._invalidatingProperty === HierarchicalProperty.SCENE_POSITION)
+				return;
+			// IHP MASKS early-returns when the bit is already set, and would
+			// not invalidate the CacheRenderer. Still poke the owner then.
+			if (owner._hierarchicalPropsDirty & HierarchicalProperty.MASKS)
+				owner.invalidate();
+			else
+				owner.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
+			// The owner's cache local root holds the same own masks, but the
+			// owner's IHP walk does not reach it.
+			if (owner._localNode) {
+				if (this._invalidatingProperty === HierarchicalProperty.SCENE_POSITION)
+					owner._localNode.invalidate();
+				else
+					owner._localNode.invalidateHierarchicalProperty(HierarchicalProperty.MASKS);
+			}
+		});
 	}
 
 	/**
@@ -694,7 +767,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 */
 	public isInvisible(): boolean {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.VISIBLE) {
-			this._invisible = this._transformDisabled
+			this._invisible = this.transformDisabled
 				? false
 				: !this.container.visible || this.parent?.isInvisible();
 
@@ -736,7 +809,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public acceptTraverser(traverser: IPartitionTraverser): void {
 		this._invalid = false;
 
-		//get the sub-traverser for the partition, if different, terminate this traversal
+		//get the sub-traverser for this node, if different, terminate this traversal
 		if (traverser.node != this && traverser !== traverser.getTraverser(this))
 			return;
 
@@ -759,7 +832,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
-		const node = (<IContainer> this._pool).getNode(entity);
+		const node = (<PartitionNode> this._pool).getNode(entity);
 
 		node.setParent(this);
 
@@ -835,12 +908,31 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const propertyDirty: number = (this._hierarchicalPropsDirty ^ property) & property;
 		// A set SCENE_POSITION bit means this node has not recomputed since
 		// it last moved, not that it is not moving again, so still invalidate.
-		if (!propertyDirty && property !== HierarchicalProperty.SCENE_POSITION)
+		if (!propertyDirty && property !== HierarchicalProperty.SCENE_POSITION) {
+			// MASKS can stay dirty on a mask that was never resolved as an
+			// owner (a bitmap mask is not visited with getMaskOwners). A type
+			// flip still has to reach applied owners so the stencil is baked.
+			// Only when this node is the IHP origin: a parent walk would
+			// otherwise recache owners on every inherited MASKS pulse.
+			if ((property & HierarchicalProperty.MASKS)
+				&& (!this._parent || this._parent._invalidatingProperty === undefined))
+				this._invalidateAppliedMaskOwners();
 			return;
+		}
 
 		// Set before propagating, so a child's invalidate() reaching this
 		// node does not mark it invalid for a move that is only a move.
 		this._invalidatingProperty = property;
+
+		// A sibling mask in the parent (same parent container as this
+		// node's scene node, which shares this container) is not
+		// independent, but if that parent is not in this walk the cache
+		// moved relative to the mask. Record it here for CacheRenderer.
+		if (property === HierarchicalProperty.SCENE_POSITION) {
+			this._recacheSiblingMask = this._hasSiblingMaskInParent
+				&& !(this._parent && this._parent.parent
+					&& this._parent.parent._invalidatingProperty === HierarchicalProperty.SCENE_POSITION);
+		}
 
 		if (propertyDirty) {
 			this._hierarchicalPropsDirty |= propertyDirty;
@@ -854,12 +946,22 @@ export class ContainerNode extends AbstractionBase implements INode {
 			if (this._scrollRectNode)
 				this._scrollRectNode.invalidateHierarchicalProperty(property);
 
+			if (property & HierarchicalProperty.COLOR_TRANSFORM) {
+				this.dispatchEvent(this._invalidateColorTransformEvent
+					|| (this._invalidateColorTransformEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_COLOR_TRANSFORM)));
+			}
+
 			if (property & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
 				this._positionDirty = true;
 				this._inverseMatrix3DDirty = true;
 
-				this.dispatchEvent(this._invalidateMatrix3DEvent
-					|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D)));
+				// A position-only move has its own event, so listeners can
+				// treat it as a translation.
+				this.dispatchEvent((property & HierarchicalProperty.SCENE_TRANSFORM)
+					? this._invalidateMatrix3DEvent
+						|| (this._invalidateMatrix3DEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_MATRIX3D))
+					: this._invalidatePositionEvent
+						|| (this._invalidatePositionEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_POSITION)));
 			}
 		}
 
@@ -869,6 +971,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	public setParent(parent: ContainerNode | undefined): void {
+		if (this._parent == parent)
+			return;
 
 		if (this._parent)
 			this.clear();

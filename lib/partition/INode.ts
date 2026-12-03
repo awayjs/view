@@ -15,8 +15,6 @@ import { View } from '../View';
  */
 export interface INode extends IAbstraction
 {
-	readonly root: INode;
-
 	//bounds:BoundingVolumeBase;
 
 	//pickObject: IEntity;

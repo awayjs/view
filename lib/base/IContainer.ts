@@ -1,4 +1,4 @@
-import { IAbstractionPool, IAsset, Matrix3D, Rectangle, Transform, WeakAssetSet } from '@awayjs/core';
+import { IAsset, Matrix3D, Rectangle, Transform, WeakAssetSet } from '@awayjs/core';
 import { BlendMode } from '@awayjs/stage';
 
 import { BoundingVolumeType } from '../bounds/BoundingVolumeType';
@@ -8,11 +8,9 @@ import { AlignmentMode } from './AlignmentMode';
 import { IEntity } from './IEntity';
 import { OrientationMode } from './OrientationMode';
 
-export interface IContainer extends IAsset, IAbstractionPool
+export interface IContainer extends IAsset
 {
 	_containerNodes: Record<number, ContainerNode>;
-
-	getNode(container: IContainer): ContainerNode;
 
 	pickObjectFromTimeline: boolean;
 
