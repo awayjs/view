@@ -610,7 +610,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 			delete container._containerNodes[this._pool.id];
 
 		this._localView = null;
-		this._localNode = null;
+		// Release the local tree (and its nested local nodes) back to the pool.
+		this.clearLocalNode();
 
 		this._maskOwners = null;
 		this._hasIndependentOwnMask = false;
@@ -626,6 +627,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObjectNode.setParent(undefined);
 			this._pickObjectNode = null;
 		}
+
+		for (let i: number = 0; i < this._numChildNodes; i++)
+			this._childNodes[i].onClear();
 
 		this._childNodes.length = 0;
 		this._numChildNodes = 0;
@@ -666,8 +670,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		for (let i: number = 0; i < this._masks.length; i++)
 			this._masks[i].clear();
 
-		if (this._localNode)
-			this._localNode.clear();
+		// Drop the local tree so the next getLocalNode builds a fresh one.
+		this.clearLocalNode();
 
 		for (let i: number = 0; i < this._numChildNodes; i++)
 			this._childNodes[i].clear();
