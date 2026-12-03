@@ -352,8 +352,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
+			// Timeline masks are always siblings of what they mask, so
+			// they are in this PartitionNode.
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = this._getMaskNode(timelineMasks[i]);
+				this._masks[i] = (<PartitionNode> this._pool).getNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
 				this._masks.push(this._getMaskNode(scriptMask));
@@ -393,31 +395,41 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	/**
-	 * The node of a mask in this hierarchy. Nodes are built for a whole
-	 * subtree at once, so a mask inside this tree (e.g. inside the same
-	 * cache) already has a node in this PartitionNode. A mask outside it,
-	 * at any cache depth, takes its parented node from the global
-	 * PartitionNode, which holds every container under the global
-	 * container. The chain of an orphaned mask never reaches a hierarchy,
-	 * so its top ancestor has no node: building that ancestor's node builds
-	 * the chain below it, so the mask follows the chain's transforms.
+	 * The node of a script mask. In a cache's local PartitionNode, a mask
+	 * inside the cache already has a node. Any other mask, at any cache
+	 * depth, takes its parented node from the global PartitionNode, which
+	 * holds every container under the global container.
+	 *
+	 * The chain of an orphaned mask never reaches a hierarchy. Its top
+	 * ancestor is not the global container of any Partition, even when it
+	 * has a node (e.g. from a bounds read), and nodes made for the mask or
+	 * its ancestors before then are left unparented. Building the node of
+	 * the top ancestor parents the nodes below it, so the mask follows the
+	 * chain's transforms.
 	 */
 	private _getMaskNode(mask: IContainer): ContainerNode {
-		const partitionNode: PartitionNode = mask._containerNodes[this._pool.id]
-			? this.partitionNode
-			: this.partitionNode.globalNode.partitionNode;
+		const globalNode: PartitionNode = this.partitionNode.globalNode.partitionNode;
 
-		if (!mask._containerNodes[partitionNode.id]) {
-			let top: IContainer = mask;
+		if (this.partitionNode !== globalNode && mask._containerNodes[this._pool.id])
+			return this.partitionNode.getNode(mask);
 
-			while (top.parent)
-				top = top.parent;
+		let top: IContainer = mask;
 
-			if (!Object.keys(top._containerNodes).length)
-				partitionNode.getNode(top);
+		while (top.parent)
+			top = top.parent;
+
+		let isHierarchyRoot: boolean = false;
+
+		for (const id in top._containerNodes) {
+			const node: ContainerNode = top._containerNodes[id];
+
+			isHierarchyRoot ||= node === node.partitionNode.globalNode;
 		}
 
-		return partitionNode.getNode(mask);
+		if (!isHierarchyRoot)
+			globalNode.getNode(top);
+
+		return globalNode.getNode(mask);
 	}
 
 	/**
