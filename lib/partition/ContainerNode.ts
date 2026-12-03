@@ -8,7 +8,8 @@ import {
 	Transform,
 	Rectangle,
 	PerspectiveProjection,
-	CoordinateSystem
+	CoordinateSystem,
+	AssetBase
 } from '@awayjs/core';
 
 import { IPartitionTraverser } from './IPartitionTraverser';
@@ -26,6 +27,7 @@ import { PartitionNode } from './PartitionNode';
 export class ContainerNode extends AbstractionBase implements INode {
 
 	private static _nullTransform: Transform = new Transform();
+	private static _emptyMaskNode: ContainerNode;
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
 
@@ -403,9 +405,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 * then, without continuing to the top ancestor.
 	 *
 	 * If the top ancestor is the global container of any Partition,
-	 * the mask is in a hierarchy and the node comes from this
-	 * hierarchy's global PartitionNode, which holds every container
-	 * under the global container.
+	 * the mask is in a hierarchy. If the mask already has a node
+	 * connected to this hierarchy's global ContainerNode, that node
+	 * is used. A draw parents the draw source and its descendants
+	 * into this hierarchy, so a mask under the drawn source is
+	 * already there.
+	 *
+	 * If the mask is in another Partition's hierarchy and is not
+	 * under this draw source, it has no node here. An empty mask
+	 * node is returned, so the mask layer is applied with no mask
+	 * pixels and the owner is fully clipped.
 	 *
 	 * Otherwise the chain never reaches a hierarchy. Nodes made for
 	 * the mask or its ancestors before then are left unparented.
@@ -433,8 +442,21 @@ export class ContainerNode extends AbstractionBase implements INode {
 		for (const id in top._containerNodes) {
 			const node: ContainerNode = top._containerNodes[id];
 
-			if (node === node.partitionNode.globalNode)
-				return globalNode.getNode(mask);
+			if (node === node.partitionNode.globalNode) {
+				const maskNode: ContainerNode = mask._containerNodes[globalNode.id];
+				const globalContainerNode: ContainerNode = globalNode.globalNode;
+
+				let ancestor: ContainerNode = maskNode;
+
+				while (ancestor) {
+					if (ancestor === globalContainerNode)
+						return maskNode;
+
+					ancestor = ancestor.parent;
+				}
+
+				return ContainerNode._getEmptyMaskNode(globalNode);
+			}
 		}
 
 		globalNode.getNode(top);
@@ -449,6 +471,21 @@ export class ContainerNode extends AbstractionBase implements INode {
 		}
 
 		return node;
+	}
+
+	private static _getEmptyMaskNode(partitionNode: PartitionNode): ContainerNode {
+		if (!ContainerNode._emptyMaskNode) {
+			const container: IContainer = <IContainer> <unknown> new AssetBase();
+
+			container._containerNodes = {};
+			container._initNode = (): void => {};
+			container.maskId = -1;
+			container.visible = false;
+
+			ContainerNode._emptyMaskNode = partitionNode.getNode(container);
+		}
+
+		return ContainerNode._emptyMaskNode;
 	}
 
 	/**
