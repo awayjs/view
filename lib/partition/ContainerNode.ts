@@ -426,16 +426,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// Partition. This does not say which Partition, and it is not
 		// specifically the stage. Cases 2 and 3 both require it. An
 		// orphan chain is not the global container of any Partition.
-		let topIsPartitionGlobal: boolean = false;
-
-		for (const id in top._containerNodes) {
-			const node: ContainerNode = top._containerNodes[id];
-
-			if (node === node.partitionNode.globalNode) {
-				topIsPartitionGlobal = true;
-				break;
-			}
-		}
+		const topIsPartitionGlobal: boolean = PartitionNode.isGlobalContainer(top);
 
 		// Whether the mask already has a node in this hierarchy's
 		// global PartitionNode, connected by node parents to this

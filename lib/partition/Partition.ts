@@ -16,6 +16,9 @@ import { PartitionNode } from './PartitionNode';
 export class Partition implements IAbstractionPool {
 	private static _store: IAbstraction[] = [];
 
+	// Global containers of every Partition.
+	private static _globalContainers: WeakSet<IContainer> = new WeakSet<IContainer>();
+
 	public readonly id: number;
 
 	public readonly abstractions: AbstractionSet;
@@ -26,6 +29,11 @@ export class Partition implements IAbstractionPool {
 		this.id = UUID.Next();
 		this.abstractions = new AbstractionSet(this);
 		this.globalNode = this.getNode(global).getNode(global);
+		Partition._globalContainers.add(global);
+	}
+
+	public static isGlobalContainer(container: IContainer): boolean {
+		return Partition._globalContainers.has(container);
 	}
 
 	public requestAbstraction(_asset: IAsset): IAbstraction {
