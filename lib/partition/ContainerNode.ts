@@ -399,30 +399,37 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 * The node of a script mask. The mask's top ancestor is found by
 	 * walking parent.
 	 *
-	 * If that walk meets this PartitionNode's root container, the mask
-	 * is inside this hierarchy — the scene, or a cache local tree —
-	 * and the node comes from this PartitionNode; the walk returns
-	 * then, without continuing to the top ancestor.
+	 * 1) If that walk meets this PartitionNode's root container, the
+	 * mask's structure connects at or before the local root, so it
+	 * has a full parent chain. The node comes from this
+	 * PartitionNode. The walk returns then.
 	 *
-	 * If the mask already has a node in this hierarchy's global
-	 * PartitionNode, and that node is connected by node parents to
-	 * this hierarchy's global ContainerNode, that node is used. A
-	 * draw parents the draw source and its descendants into this
-	 * hierarchy, so a mask under the drawn source is already there.
+	 * 2) If the top ancestor is the global container of any
+	 * Partition, and the mask already has a node connected by node
+	 * parents to this hierarchy's global ContainerNode, that node is
+	 * used. When this hierarchy is the stage, that global
+	 * ContainerNode is the stage root. A draw parents the draw
+	 * source and its descendants into this hierarchy, so a mask
+	 * under the drawn source is already connected here. The lookup
+	 * is mask._containerNodes[globalNode.id], not getNode: getNode
+	 * creates and registers a node when the mask has none in this
+	 * global PartitionNode.
 	 *
-	 * Otherwise the mask has no node in this hierarchy. The top
-	 * ancestor of the mask is compared with the top ancestor of this
-	 * node. If they are the same container, the mask is in the same
-	 * hierarchy as this node but outside the drawn source. An empty
-	 * mask node is returned, so the mask layer is applied with no
-	 * mask pixels and the owner is fully clipped.
+	 * 3) If the top ancestor is the global container of any
+	 * Partition, including the SceneImage2D root being drawn into,
+	 * and the mask is not connected to this hierarchy's global
+	 * ContainerNode, the mask does not reach the stage through this
+	 * draw. An empty mask node is returned, so the mask layer is
+	 * applied with no mask pixels and the owner is fully clipped.
 	 *
-	 * Otherwise the chain never reaches a hierarchy. Nodes made for
-	 * the mask or its ancestors before then are left unparented.
-	 * Building the node of the top ancestor parents the nodes below
-	 * it, composing the chain's transforms for the mask. Those nodes
-	 * are then unregistered, so later changes anywhere in the chain
-	 * do not recompose the mask.
+	 * 4) Otherwise the chain is an orphan. Building the node of the
+	 * top ancestor parents the nodes below it, composing the mask's
+	 * full-chain transform once. The mask and its ancestors are then
+	 * unregistered from this global PartitionNode
+	 * (delete ancestor._containerNodes[globalNode.id]). The nodes
+	 * stay parented to each other, but later moves of the top, a mid
+	 * ancestor, or the mask itself do not notify them, so the mask
+	 * keeps the transform composed at assignment.
 	 */
 	private _getMaskNode(mask: IContainer): ContainerNode {
 		const globalNode: PartitionNode = this.partitionNode.globalNode.partitionNode;
@@ -440,24 +447,36 @@ export class ContainerNode extends AbstractionBase implements INode {
 				return this.partitionNode.getNode(mask);
 		}
 
+		let topIsPartitionGlobal: boolean = false;
+
+		for (const id in top._containerNodes) {
+			const node: ContainerNode = top._containerNodes[id];
+
+			if (node === node.partitionNode.globalNode) {
+				topIsPartitionGlobal = true;
+				break;
+			}
+		}
+
 		const maskNode: ContainerNode = mask._containerNodes[globalNode.id];
 		const globalContainerNode: ContainerNode = globalNode.globalNode;
 
+		let connected: boolean = false;
 		let nodeAncestor: ContainerNode = maskNode;
 
 		while (nodeAncestor) {
-			if (nodeAncestor === globalContainerNode)
-				return maskNode;
+			if (nodeAncestor === globalContainerNode) {
+				connected = true;
+				break;
+			}
 
 			nodeAncestor = nodeAncestor.parent;
 		}
 
-		let ownerTop: IContainer = this.container;
+		if (topIsPartitionGlobal && connected)
+			return maskNode;
 
-		while (ownerTop.parent)
-			ownerTop = ownerTop.parent;
-
-		if (top === ownerTop)
+		if (topIsPartitionGlobal)
 			return ContainerNode._getEmptyMaskNode(globalNode);
 
 		globalNode.getNode(top);
