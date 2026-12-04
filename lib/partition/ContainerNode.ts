@@ -23,6 +23,7 @@ import { OrientationMode } from '../base/OrientationMode';
 import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
 import { View } from '../View';
 import { PartitionNode } from './PartitionNode';
+import { Partition } from './Partition';
 
 export class ContainerNode extends AbstractionBase implements INode {
 
@@ -412,21 +413,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// container, the mask's structure connects at or before the
 		// local root, so it has a full parent chain. The node comes
 		// from this PartitionNode. The walk returns then.
-		if (top === root)
-			return this.partitionNode.getNode(mask);
-
-		while (top.parent) {
-			top = top.parent;
-
+		do {
 			if (top === root)
 				return this.partitionNode.getNode(mask);
-		}
+		} while (top.parent && (top = top.parent));
 
 		// True when the top ancestor is the global container of any
 		// Partition. This does not say which Partition, and it is not
 		// specifically the stage. Cases 2 and 3 both require it. An
 		// orphan chain is not the global container of any Partition.
-		const topIsPartitionGlobal: boolean = PartitionNode.isGlobalContainer(top);
+		const topIsPartitionGlobal: boolean = Partition.isGlobalContainer(top);
 
 		// Whether the mask already has a node in this hierarchy's
 		// global PartitionNode, connected by node parents to this

@@ -69,7 +69,4 @@ export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 		return this.abstractions.getAbstraction<ContainerNode>(container);
 	}
 
-	public static isGlobalContainer(container: IContainer): boolean {
-		return Partition.isGlobalContainer(container);
-	}
 }
