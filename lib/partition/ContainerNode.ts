@@ -422,10 +422,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 				return this.partitionNode.getNode(mask);
 		}
 
-		// Whether the top ancestor is the global container of any
-		// Partition: the stage root, or the SceneImage2D root being
-		// drawn into. Cases 2 and 3 both require this. An orphan
-		// chain does not reach a partition global root.
+		// True when the top ancestor is the global container of any
+		// Partition. This does not say which Partition, and it is not
+		// specifically the stage. Cases 2 and 3 both require it. An
+		// orphan chain is not the global container of any Partition.
 		let topIsPartitionGlobal: boolean = false;
 
 		for (const id in top._containerNodes) {
