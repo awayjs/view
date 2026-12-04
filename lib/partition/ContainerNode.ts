@@ -25,6 +25,16 @@ import { View } from '../View';
 import { PartitionNode } from './PartitionNode';
 import { Partition } from './Partition';
 
+// Dummy container for the empty mask node: no parent chain, not visible,
+// and maskId -1 so its node is not renderable.
+class EmptyMaskContainer extends AssetBase {
+	public _containerNodes: Record<number, ContainerNode> = {};
+	public readonly maskId: number = -1;
+	public visible: boolean = false;
+
+	public _initNode(): void {}
+}
+
 export class ContainerNode extends AbstractionBase implements INode {
 
 	private static _nullTransform: Transform = new Transform();
@@ -488,14 +498,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	private static _getEmptyMaskNode(partitionNode: PartitionNode): ContainerNode {
 		if (!ContainerNode._emptyMaskNode) {
-			const container: IContainer = <IContainer> <unknown> new AssetBase();
-
-			container._containerNodes = {};
-			container._initNode = (): void => {};
-			container.maskId = -1;
-			container.visible = false;
-
-			ContainerNode._emptyMaskNode = partitionNode.getNode(container);
+			// The dummy declares maskId as a field: IContainer.maskId is
+			// readonly, so it cannot be assigned after construction.
+			ContainerNode._emptyMaskNode = partitionNode.getNode(<IContainer> <unknown> new EmptyMaskContainer());
 		}
 
 		return ContainerNode._emptyMaskNode;
