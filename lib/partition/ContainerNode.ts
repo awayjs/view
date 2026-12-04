@@ -8,7 +8,8 @@ import {
 	Transform,
 	Rectangle,
 	PerspectiveProjection,
-	CoordinateSystem
+	CoordinateSystem,
+	AssetBase
 } from '@awayjs/core';
 
 import { IPartitionTraverser } from './IPartitionTraverser';
@@ -22,10 +23,22 @@ import { OrientationMode } from '../base/OrientationMode';
 import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
 import { View } from '../View';
 import { PartitionNode } from './PartitionNode';
+import { Partition } from './Partition';
+
+// Dummy container for the empty mask node: no parent chain, not visible,
+// and maskId -1 so its node is not renderable.
+class EmptyMaskContainer extends AssetBase {
+	public _containerNodes: Record<number, ContainerNode> = {};
+	public readonly maskId: number = -1;
+	public visible: boolean = false;
+
+	public _initNode(): void {}
+}
 
 export class ContainerNode extends AbstractionBase implements INode {
 
 	private static _nullTransform: Transform = new Transform();
+	private static _emptyMaskNode: ContainerNode;
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
 
@@ -121,16 +134,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const mask: IContainer | undefined = this.container.mask;
 
 		// A bitmap mask is a mask that itself renders to an image.
-		// When maskDisabled (a cache local root), take the node from the
-		// outer PartitionNode so it is the parented scene node with an
-		// absolute matrix. The local PartitionNode would create an
-		// unparented node whose matrix is only the mask's local one,
-		// baking it in the wrong space.
 		if (mask && this.renderToImage && ContainerNode._containerRendersToImage(mask)) {
-			const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
-				? <PartitionNode> this._parent._pool
-				: <PartitionNode> this._pool;
-			const node: ContainerNode = partitionNode.getNode(mask);
+			const node: ContainerNode = this._getMaskNode(mask);
 
 			this._bitmapMaskNode = node.renderToImage ? node : undefined;
 		} else if (this._bitmapMaskNode) {
@@ -354,25 +359,21 @@ export class ContainerNode extends AbstractionBase implements INode {
 		const container: IContainer = this.container;
 		const scriptMask: IContainer | undefined = this.bitmapMaskNode ? undefined : container.mask;
 		const timelineMasks: IContainer[] | undefined = container.timelineMasks;
-		// When maskDisabled, take mask nodes from the outer PartitionNode
-		// so a mask outside the cache is the parented scene node with an
-		// absolute matrix.
-		const partitionNode: PartitionNode = (this.maskDisabled && this._parent)
-			? <PartitionNode> this._parent._pool
-			: <PartitionNode> this._pool;
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
+			// Timeline masks are always siblings of what they mask, so
+			// they are in this PartitionNode.
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = partitionNode.getNode(timelineMasks[i]);
+				this._masks[i] = (<PartitionNode> this._pool).getNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
-				this._masks.push(partitionNode.getNode(scriptMask));
+				this._masks.push(this._getMaskNode(scriptMask));
 
 		} else if (scriptMask) {
-			this._masks = [partitionNode.getNode(scriptMask)];
+			this._masks = [this._getMaskNode(scriptMask)];
 		} else {
 			this._masks.length = 0;
 		}
@@ -382,11 +383,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		// Own masks only: a non-descendant is baked into this cache but
 		// does not move with it. Inherited ancestor masks stay on the quad
-		// and are not listed here. When maskDisabled, masks come from the
-		// outer pool, so test against the outer scene node (this._parent),
-		// which shares this container. A sibling mask has the same parent
-		// container as that node, and also moves with that parent, so it
-		// is not independent.
+		// and are not listed here. When maskDisabled, test against the
+		// outer node (this._parent), which shares this container. A sibling
+		// mask has the same parent container as that node, and also moves
+		// with that parent, so it is not independent.
 		this._hasIndependentOwnMask = false;
 		this._hasSiblingMaskInParent = false;
 		const ancestor: ContainerNode = (this.maskDisabled && this._parent)
@@ -404,6 +404,106 @@ export class ContainerNode extends AbstractionBase implements INode {
 		}
 
 		return this._masks;
+	}
+
+	/**
+	 * The node of a script mask. The mask's parent chain is checked
+	 * in order: the local root, a partition global root that is
+	 * connected here, a partition global root that is not connected
+	 * here, then an orphan chain. The numbered comments below mark
+	 * each case.
+	 */
+	private _getMaskNode(mask: IContainer): ContainerNode {
+		const globalNode: PartitionNode = this.partitionNode.globalNode.partitionNode;
+		const root: IContainer = this.partitionNode.root;
+
+		let top: IContainer = mask;
+
+		// 1) Local root. If the walk meets this PartitionNode's root
+		// container, the mask's structure connects at or before the
+		// local root, so it has a full parent chain. The node comes
+		// from this PartitionNode. The walk returns then.
+		do {
+			if (top === root)
+				return this.partitionNode.getNode(mask);
+		} while (top.parent && (top = top.parent));
+
+		// True when the top ancestor is the global container of any
+		// Partition. This does not say which Partition, and it is not
+		// specifically the stage. Cases 2 and 3 both require it. An
+		// orphan chain is not the global container of any Partition.
+		const topIsPartitionGlobal: boolean = Partition.isGlobalContainer(top);
+
+		// Whether the mask already has a node in this hierarchy's
+		// global PartitionNode, connected by node parents to this
+		// hierarchy's global ContainerNode. When this hierarchy is
+		// the stage, that global ContainerNode is the stage root.
+		// The lookup is mask._containerNodes[globalNode.id], not
+		// getNode: getNode creates and registers a node when the
+		// mask has none in this global PartitionNode.
+		const maskNode: ContainerNode = mask._containerNodes[globalNode.id];
+		const globalContainerNode: ContainerNode = globalNode.globalNode;
+
+		let connected: boolean = false;
+		let nodeAncestor: ContainerNode = maskNode;
+
+		while (nodeAncestor) {
+			if (nodeAncestor === globalContainerNode) {
+				connected = true;
+				break;
+			}
+
+			nodeAncestor = nodeAncestor.parent;
+		}
+
+		// 2) Stage root. The top ancestor is the global container of
+		// any Partition, and the mask is connected to this
+		// hierarchy's global ContainerNode, so the mask has a full
+		// parent chain. A draw parents the draw source and its
+		// descendants into this hierarchy, so a mask under the drawn
+		// source is already connected here.
+		if (topIsPartitionGlobal && connected)
+			return maskNode;
+
+		// 3) SceneImage2D root, not the stage. The top ancestor is
+		// the global container of any Partition, including the
+		// SceneImage2D root being drawn into, but the mask is not
+		// connected to this hierarchy's global ContainerNode. An
+		// empty mask node is returned, so the mask layer is applied
+		// with no mask pixels and the owner is fully clipped.
+		if (topIsPartitionGlobal)
+			return ContainerNode._getEmptyMaskNode(globalNode);
+
+		// 4) Orphan. Building the node of the top ancestor parents
+		// the nodes below it, composing the mask's full-chain
+		// transform once. The delete below removes the mask's and
+		// its ancestors' _containerNodes[globalNode.id]
+		// registrations, not the nodes themselves. The nodes stay
+		// parented to each other, but later moves of the top, a mid
+		// ancestor, or the mask itself do not notify them, so the
+		// composed transform is frozen at assignment.
+		globalNode.getNode(top);
+
+		const node: ContainerNode = globalNode.getNode(mask);
+
+		let ancestor: IContainer = mask;
+
+		while (ancestor) {
+			delete ancestor._containerNodes[globalNode.id];
+			ancestor = ancestor.parent;
+		}
+
+		return node;
+	}
+
+	private static _getEmptyMaskNode(partitionNode: PartitionNode): ContainerNode {
+		if (!ContainerNode._emptyMaskNode) {
+			// The dummy declares maskId as a field: IContainer.maskId is
+			// readonly, so it cannot be assigned after construction.
+			ContainerNode._emptyMaskNode = partitionNode.getNode(<IContainer> <unknown> new EmptyMaskContainer());
+		}
+
+		return ContainerNode._emptyMaskNode;
 	}
 
 	/**

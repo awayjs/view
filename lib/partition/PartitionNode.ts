@@ -68,4 +68,5 @@ export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 	public getNode(container: IContainer): ContainerNode {
 		return this.abstractions.getAbstraction<ContainerNode>(container);
 	}
+
 }
