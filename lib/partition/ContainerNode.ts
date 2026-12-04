@@ -396,40 +396,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 	}
 
 	/**
-	 * The node of a script mask. The mask's top ancestor is found by
-	 * walking parent.
-	 *
-	 * 1) If that walk meets this PartitionNode's root container, the
-	 * mask's structure connects at or before the local root, so it
-	 * has a full parent chain. The node comes from this
-	 * PartitionNode. The walk returns then.
-	 *
-	 * 2) If the top ancestor is the global container of any
-	 * Partition, and the mask already has a node connected by node
-	 * parents to this hierarchy's global ContainerNode, that node is
-	 * used. When this hierarchy is the stage, that global
-	 * ContainerNode is the stage root. A draw parents the draw
-	 * source and its descendants into this hierarchy, so a mask
-	 * under the drawn source is already connected here. The lookup
-	 * is mask._containerNodes[globalNode.id], not getNode: getNode
-	 * creates and registers a node when the mask has none in this
-	 * global PartitionNode.
-	 *
-	 * 3) If the top ancestor is the global container of any
-	 * Partition, including the SceneImage2D root being drawn into,
-	 * and the mask is not connected to this hierarchy's global
-	 * ContainerNode, the mask does not reach the stage through this
-	 * draw. An empty mask node is returned, so the mask layer is
-	 * applied with no mask pixels and the owner is fully clipped.
-	 *
-	 * 4) Otherwise the chain is an orphan. Building the node of the
-	 * top ancestor parents the nodes below it, composing the mask's
-	 * full-chain transform once. The mask and its ancestors are then
-	 * unregistered from this global PartitionNode
-	 * (delete ancestor._containerNodes[globalNode.id]). The nodes
-	 * stay parented to each other, but later moves of the top, a mid
-	 * ancestor, or the mask itself do not notify them, so the mask
-	 * keeps the transform composed at assignment.
+	 * The node of a script mask. The mask's parent chain is checked
+	 * in order: the local root, a partition global root that is
+	 * connected here, a partition global root that is not connected
+	 * here, then an orphan chain. The numbered comments below mark
+	 * each case.
 	 */
 	private _getMaskNode(mask: IContainer): ContainerNode {
 		const globalNode: PartitionNode = this.partitionNode.globalNode.partitionNode;
@@ -437,6 +408,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		let top: IContainer = mask;
 
+		// 1) Local root. If the walk meets this PartitionNode's root
+		// container, the mask's structure connects at or before the
+		// local root, so it has a full parent chain. The node comes
+		// from this PartitionNode. The walk returns then.
 		if (top === root)
 			return this.partitionNode.getNode(mask);
 
@@ -447,6 +422,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 				return this.partitionNode.getNode(mask);
 		}
 
+		// Whether the top ancestor is the global container of any
+		// Partition: the stage root, or the SceneImage2D root being
+		// drawn into. Cases 2 and 3 both require this. An orphan
+		// chain does not reach a partition global root.
 		let topIsPartitionGlobal: boolean = false;
 
 		for (const id in top._containerNodes) {
@@ -458,6 +437,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 			}
 		}
 
+		// Whether the mask already has a node in this hierarchy's
+		// global PartitionNode, connected by node parents to this
+		// hierarchy's global ContainerNode. When this hierarchy is
+		// the stage, that global ContainerNode is the stage root.
+		// The lookup is mask._containerNodes[globalNode.id], not
+		// getNode: getNode creates and registers a node when the
+		// mask has none in this global PartitionNode.
 		const maskNode: ContainerNode = mask._containerNodes[globalNode.id];
 		const globalContainerNode: ContainerNode = globalNode.globalNode;
 
@@ -473,12 +459,32 @@ export class ContainerNode extends AbstractionBase implements INode {
 			nodeAncestor = nodeAncestor.parent;
 		}
 
+		// 2) Stage root. The top ancestor is the global container of
+		// any Partition, and the mask is connected to this
+		// hierarchy's global ContainerNode, so the mask has a full
+		// parent chain. A draw parents the draw source and its
+		// descendants into this hierarchy, so a mask under the drawn
+		// source is already connected here.
 		if (topIsPartitionGlobal && connected)
 			return maskNode;
 
+		// 3) SceneImage2D root, not the stage. The top ancestor is
+		// the global container of any Partition, including the
+		// SceneImage2D root being drawn into, but the mask is not
+		// connected to this hierarchy's global ContainerNode. An
+		// empty mask node is returned, so the mask layer is applied
+		// with no mask pixels and the owner is fully clipped.
 		if (topIsPartitionGlobal)
 			return ContainerNode._getEmptyMaskNode(globalNode);
 
+		// 4) Orphan. Building the node of the top ancestor parents
+		// the nodes below it, composing the mask's full-chain
+		// transform once. The delete below removes the mask's and
+		// its ancestors' _containerNodes[globalNode.id]
+		// registrations, not the nodes themselves. The nodes stay
+		// parented to each other, but later moves of the top, a mid
+		// ancestor, or the mask itself do not notify them, so the
+		// composed transform is frozen at assignment.
 		globalNode.getNode(top);
 
 		const node: ContainerNode = globalNode.getNode(mask);
