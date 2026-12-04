@@ -404,17 +404,18 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 * and the node comes from this PartitionNode; the walk returns
 	 * then, without continuing to the top ancestor.
 	 *
-	 * If the top ancestor is the global container of any Partition,
-	 * the mask is in a hierarchy. If the mask already has a node
-	 * connected to this hierarchy's global ContainerNode, that node
-	 * is used. A draw parents the draw source and its descendants
-	 * into this hierarchy, so a mask under the drawn source is
-	 * already there.
+	 * If the mask already has a node in this hierarchy's global
+	 * PartitionNode, and that node is connected by node parents to
+	 * this hierarchy's global ContainerNode, that node is used. A
+	 * draw parents the draw source and its descendants into this
+	 * hierarchy, so a mask under the drawn source is already there.
 	 *
-	 * If the mask is in another Partition's hierarchy and is not
-	 * under this draw source, it has no node here. An empty mask
-	 * node is returned, so the mask layer is applied with no mask
-	 * pixels and the owner is fully clipped.
+	 * Otherwise the mask has no node in this hierarchy. The top
+	 * ancestor of the mask is compared with the top ancestor of this
+	 * node. If they are the same container, the mask is in the same
+	 * hierarchy as this node but outside the drawn source. An empty
+	 * mask node is returned, so the mask layer is applied with no
+	 * mask pixels and the owner is fully clipped.
 	 *
 	 * Otherwise the chain never reaches a hierarchy. Nodes made for
 	 * the mask or its ancestors before then are left unparented.
@@ -439,25 +440,25 @@ export class ContainerNode extends AbstractionBase implements INode {
 				return this.partitionNode.getNode(mask);
 		}
 
-		for (const id in top._containerNodes) {
-			const node: ContainerNode = top._containerNodes[id];
+		const maskNode: ContainerNode = mask._containerNodes[globalNode.id];
+		const globalContainerNode: ContainerNode = globalNode.globalNode;
 
-			if (node === node.partitionNode.globalNode) {
-				const maskNode: ContainerNode = mask._containerNodes[globalNode.id];
-				const globalContainerNode: ContainerNode = globalNode.globalNode;
+		let nodeAncestor: ContainerNode = maskNode;
 
-				let ancestor: ContainerNode = maskNode;
+		while (nodeAncestor) {
+			if (nodeAncestor === globalContainerNode)
+				return maskNode;
 
-				while (ancestor) {
-					if (ancestor === globalContainerNode)
-						return maskNode;
-
-					ancestor = ancestor.parent;
-				}
-
-				return ContainerNode._getEmptyMaskNode(globalNode);
-			}
+			nodeAncestor = nodeAncestor.parent;
 		}
+
+		let ownerTop: IContainer = this.container;
+
+		while (ownerTop.parent)
+			ownerTop = ownerTop.parent;
+
+		if (top === ownerTop)
+			return ContainerNode._getEmptyMaskNode(globalNode);
 
 		globalNode.getNode(top);
 
