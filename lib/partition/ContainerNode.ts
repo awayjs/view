@@ -177,15 +177,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public getScale9Container(advanced: boolean = false): IContainer {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCALE9) {
 			const container: IContainer = this.container;
-			// When advanced is false (default), a child with inheritScale9 false
-			// (script Sprites and MovieClips) does not take an ancestor scale9
-			// grid. Shapes keep the default and inherit. When true, every
-			// descendant inherits.
+			// Use this container when it has a scale9Grid. Otherwise walk to
+			// the parent when advanced is true, or when inheritScale9 is true
+			// (the default: Shapes and timeline sprites). When advanced is
+			// false, a child with inheritScale9 false (script Sprites and
+			// MovieClips) does not take an ancestor grid.
 			this._scale9Container = container.scale9Grid
 				? container
-				: !advanced && container.inheritScale9 === false
-					? null
-					: this._parent?.getScale9Container(advanced);
+				: (advanced || container.inheritScale9)
+					? this._parent?.getScale9Container(advanced)
+					: null;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.SCALE9;
 		}
