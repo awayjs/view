@@ -45,6 +45,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _invalidateMatrix3DEvent: ContainerNodeEvent;
 	private _invalidatePositionEvent: ContainerNodeEvent;
 	private _invalidateColorTransformEvent: ContainerNodeEvent;
+	private _invalidateScale9Event: ContainerNodeEvent;
 
 	private _localView: View | undefined;
 	private _localNode: ContainerNode;
@@ -174,10 +175,19 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return <PartitionNode> this._pool;
 	}
 
-	public getScale9Container(): IContainer {
+	public getScale9Container(advanced: boolean = false): IContainer {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCALE9) {
 			const container: IContainer = this.container;
-			this._scale9Container = container.scale9Grid ? container : this._parent?.getScale9Container();
+			// Use this container when it has a scale9Grid. Otherwise walk to
+			// the parent when advanced is true, or when inheritScale9 is true
+			// (the default: Shapes and timeline sprites). When advanced is
+			// false, a child with inheritScale9 false (script Sprites and
+			// MovieClips) does not take an ancestor grid.
+			this._scale9Container = container.scale9Grid
+				? container
+				: (advanced || container.inheritScale9)
+					? this._parent?.getScale9Container(advanced)
+					: null;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.SCALE9;
 		}
@@ -1048,6 +1058,19 @@ export class ContainerNode extends AbstractionBase implements INode {
 			if (property & HierarchicalProperty.COLOR_TRANSFORM) {
 				this.dispatchEvent(this._invalidateColorTransformEvent
 					|| (this._invalidateColorTransformEvent = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_COLOR_TRANSFORM)));
+			}
+
+			// The stage elements of a sliced shape depend on the scale9 owner and
+			// on the scale between the shape and that owner. A newly dirty SCALE9
+			// bit means the owner may have changed. A transform change only
+			// matters when the cached owner is set and SCALE9 is not pending (a
+			// pending SCALE9 has already notified). A pure position move never does.
+			if ((propertyDirty & HierarchicalProperty.SCALE9)
+				|| ((property & HierarchicalProperty.SCENE_TRANSFORM)
+					&& this._scale9Container
+					&& !(this._hierarchicalPropsDirty & HierarchicalProperty.SCALE9))) {
+				this.dispatchEvent(this._invalidateScale9Event
+					|| (this._invalidateScale9Event = new ContainerNodeEvent(ContainerNodeEvent.INVALIDATE_SCALE9)));
 			}
 
 			if (property & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {

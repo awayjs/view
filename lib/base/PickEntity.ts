@@ -22,6 +22,7 @@ import { BoundingVolumeType } from '../bounds/BoundingVolumeType';
 import { IBoundsPicker } from '../pick/IBoundsPicker';
 
 import { ContainerNode } from '../partition/ContainerNode';
+import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
 import { INode } from '../partition/INode';
 import { IPickable } from './IPickable';
 
@@ -48,6 +49,8 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 
 	public readonly abstractions: AbstractionSet;
 
+	private _onInvalidateScale9Delegate: (event: ContainerNodeEvent) => void;
+
 	public get pickingCollision(): PickingCollision {
 		return this._pickingCollision;
 	}
@@ -72,6 +75,8 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		super();
 
 		this.abstractions = new AbstractionSet(this);
+
+		this._onInvalidateScale9Delegate = (_event: ContainerNodeEvent) => this._onInvalidateElements();
 	}
 
 	/**
@@ -83,6 +88,14 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		this._pickingCollision = new PickingCollision(this.node, this.pickPool);
 
 		this._boundingVolumePools = {};
+
+		this.node.addEventListener(ContainerNodeEvent.INVALIDATE_SCALE9, this._onInvalidateScale9Delegate);
+	}
+
+	// Pickables drop their cached boxes when the node's scale9 owner or the
+	// owner-relative scale changes.
+	public _onInvalidateElements(): void {
+		this.abstractions.forEach((pickable: _Pick_PickableBase) => pickable._onInvalidateElements());
 	}
 
 	public getBoundingVolume(target: INode = null, type: BoundingVolumeType = null): BoundingVolumeBase {
@@ -259,6 +272,9 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		return shapeHit;
 	}
 
+	// Oriented boxes are cached per strokeFlag: index 0 measures stroke paths
+	// at zero thickness (getRect), index 1 includes rendered thickness
+	// (getBounds). Strokes are never dropped from either.
 	public _getBoxBoundsInternal(
 		invTargetMatrix: Matrix3D = null,
 		strokeFlag: boolean = true,
@@ -389,6 +405,8 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 	}
 
 	public onClear(): void {
+		this.node.removeEventListener(ContainerNodeEvent.INVALIDATE_SCALE9, this._onInvalidateScale9Delegate);
+
 		super.onClear();
 
 		for (const key in this._boundingVolumePools)
