@@ -44,6 +44,11 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 	private _maskId: number;
 
+	// This node's pickables without stroke, descendants with stroke.
+	// Invalidated with the picker; used as the 9-slice path origin.
+	private _originBox: Box = null;
+	private _originBoxDirty: boolean = true;
+
 	// private _orientedBoxBounds: Box[] = [];
 	// private _orientedBoxBoundsDirty: boolean[] = [true, true];
 	// private _orientedSphereBounds: Sphere[] = [];
@@ -243,6 +248,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	public onInvalidate(): void {
 		super.onInvalidate();
 
+		this._originBoxDirty = true;
+
 		// this._orientedBoxBoundsDirty[0] = true;
 		// this._orientedBoxBoundsDirty[1] = true;
 		// this._orientedSphereBoundsDirty[0] = true;
@@ -300,6 +307,37 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 				? (fastFlag ? BoundingVolumeType.BOX_BOUNDS_FAST : BoundingVolumeType.BOX_BOUNDS)
 				: (fastFlag ? BoundingVolumeType.BOX_FAST : BoundingVolumeType.BOX))
 		).getBox();
+	}
+
+	// Path origin for 9-slice. Each entry in _boundsPickers is a PickEntity
+	// whose oriented box is already cached for both stroke flags
+	// (_orientedBoxBounds). This node's entity is taken without stroke,
+	// descendants with stroke. Cached until onInvalidate.
+	public getOriginBox(): Box {
+		if (this._invalid)
+			this.traverse();
+
+		if (this._originBoxDirty) {
+			this._originBoxDirty = false;
+
+			const node: INode = <INode> this._asset;
+			const matrix3D: Matrix3D = (<ContainerNode> this._asset).getInverseMatrix3D();
+			let target: Box = null;
+
+			for (let i: number = 0; i < this._boundsPickers.length; ++i) {
+				const picker = this._boundsPickers[i];
+				target = picker._getBoxBoundsInternal(
+					matrix3D,
+					picker.node != node,
+					true,
+					null,
+					target);
+			}
+
+			this._originBox = target;
+		}
+
+		return this._originBox;
 	}
 
 	public getSphereBounds(
@@ -531,6 +569,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 		this._boundingVolumePools = null;
 
 		this._boundsPickers.length = 0;
+		this._originBox = null;
+		this._originBoxDirty = true;
 		// this._orientedBoxBoundsDirty[0] = true;
 		// this._orientedBoxBoundsDirty[1] = true;
 		// this._orientedSphereBoundsDirty[0] = true;
