@@ -678,6 +678,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 			this._localNode = local.getNode(container);
 
+			// The container has one local node per hierarchy: if another owner
+			// (e.g. the same container inside an outer cache) still holds it,
+			// take it over so that owner does not later clear it from under us.
+			if (this._localNode._parent)
+				this._localNode._parent._localNode = null;
+
 			this._localNode.maskDisabled = true;
 			this._localNode.transformDisabled = true;
 			this._localNode.setParent(this);
