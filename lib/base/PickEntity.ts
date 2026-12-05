@@ -151,8 +151,8 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		const tempPoint: Point = new Point(x,y);
 		node.globalToLocal(tempPoint, tempPoint);
 
-		//early out for box test
-		const box: Box = this._getBoxBoundsInternal(null, false, true);
+		// early out for the box including rendered stroke thickness
+		const box: Box = this._getBoxBoundsInternal(null, true, true);
 
 		if (box == null || !box.contains(tempPoint.x, tempPoint.y, 0))
 			return false;
