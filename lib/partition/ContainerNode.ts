@@ -59,7 +59,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	private _position: Vector3D = new Vector3D();
 	private _positionDirty: boolean;
-	private _scale9Container: IContainer;
+	private _scale9Container: ContainerNode;
 	private _matrix3D: Matrix3D = new Matrix3D();
 	private _colorTransform: ColorTransform;
 	private _inverseMatrix3D: Matrix3D;
@@ -175,19 +175,25 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return <PartitionNode> this._pool;
 	}
 
-	public getScale9Container(advanced: boolean = false): IContainer {
+	public getScale9Container(advanced: boolean = false): ContainerNode {
 		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCALE9) {
 			const container: IContainer = this.container;
-			// Use this container when it has a scale9Grid. Otherwise walk to
-			// the parent when advanced is true, or when inheritScale9 is true
+
+			// A local cache node shares the owner's container but has
+			// transformDisabled, so skip it and take the parent node.
+			if (this.transformDisabled)
+				this._scale9Container = this._parent?.getScale9Container(advanced);
+			// Use this node when it has a scale9Grid. Otherwise walk to the
+			// parent when advanced is true, or when inheritScale9 is true
 			// (the default: Shapes and timeline sprites). When advanced is
 			// false, a child with inheritScale9 false (script Sprites and
 			// MovieClips) does not take an ancestor grid.
-			this._scale9Container = container.scale9Grid
-				? container
-				: (advanced || container.inheritScale9)
-					? this._parent?.getScale9Container(advanced)
-					: null;
+			else if (container.scale9Grid)
+				this._scale9Container = this;
+			else if (advanced || container.inheritScale9)
+				this._scale9Container = this._parent?.getScale9Container(advanced);
+			else
+				this._scale9Container = null;
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.SCALE9;
 		}
