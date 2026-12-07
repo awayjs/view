@@ -380,10 +380,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 			const len = timelineMasks.length;
 			this._masks.length = len;
 
-			// Timeline masks are always siblings of what they mask, so
-			// they are in this PartitionNode.
+			// Timeline masks resolve the same way as script masks. A cache
+			// local root (maskDisabled) has its sibling masks outside its own
+			// PartitionNode, so a plain getNode there, or in an outer cache's
+			// PartitionNode, could return an orphaned node.
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = (<PartitionNode> this._pool).getNode(timelineMasks[i]);
+				this._masks[i] = this._getMaskNode(timelineMasks[i]);
 			}
 			if (scriptMask && !timelineMasks.includes(scriptMask))
 				this._masks.push(this._getMaskNode(scriptMask));
