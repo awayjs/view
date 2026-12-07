@@ -68,7 +68,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	 * <code>width</code> to a different value.</p>
 	 */
 	public get width(): number {
-		const box: Box = this.getBoxBounds();
+		// include rendered stroke thickness
+		const box: Box = this.getBoxBounds(null, true);
 
 		if (box == null)
 			return 0;
@@ -79,7 +80,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 	public set width(val: number) {
 		const transform = (<INode> this._asset).container.transform;
-		const selfBox = this.getBoxBounds();
+		// include rendered stroke thickness
+		const selfBox = this.getBoxBounds(null, true);
 
 		//return if box is empty ie setting width for no content is impossible
 		if (selfBox == null)
@@ -135,7 +137,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	 * set <code>height</code> to a different value.</p>
 	 */
 	public get height(): number {
-		const box: Box = this.getBoxBounds();
+		// include rendered stroke thickness
+		const box: Box = this.getBoxBounds(null, true);
 
 		if (box == null)
 			return 0;
@@ -149,7 +152,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 	public set height(val: number) {
 		const transform = (<INode> this._asset).container.transform;
-		const selfBox = this.getBoxBounds();
+		// include rendered stroke thickness
+		const selfBox = this.getBoxBounds(null, true);
 
 		//return if box is empty ie setting height for no content is impossible
 		if (selfBox == null)
@@ -204,7 +208,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	 * set <code>depth</code> to a different value.</p>
 	 */
 	public get depth(): number {
-		const box: Box = this.getBoxBounds();
+		// include rendered stroke thickness
+		const box: Box = this.getBoxBounds(null, true);
 
 		if (box == null)
 			return 0;
@@ -216,7 +221,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	}
 
 	public set depth(val: number) {
-		const box: Box = this.getBoxBounds();
+		// include rendered stroke thickness
+		const box: Box = this.getBoxBounds(null, true);
 
 		//return if box is empty ie setting depth for no content is impossible
 		if (box == null || box.depth == 0)
@@ -291,6 +297,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 		return pool.abstractions.getAbstraction<BoundingVolumeBase>(target);
 	}
 
+	// strokeFlag false still measures stroke paths, at zero thickness for every
+	// line scale mode (getRect). true adds the rendered thickness (getBounds).
 	public getBoxBounds(
 		targetCoordinateSpace: INode = null, strokeFlag: boolean = false, fastFlag: boolean = false): Box {
 
@@ -337,8 +345,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 		node.globalToLocal(tempPoint, tempPoint);
 
-		//early out for box test
-		const box: Box = this.getBoxBounds(null, false, true);
+		// early out for the box including rendered stroke thickness
+		const box: Box = this.getBoxBounds(null, true, true);
 
 		if (box == null || !box.contains(tempPoint.x, tempPoint.y, 0))
 			return false;
@@ -389,6 +397,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 		return obj.getBoxBounds(node, true).intersects(this.getBoxBounds(node, true));
 	}
 
+	// strokeFlag false measures stroke paths at zero thickness, true adds
+	// their rendered thickness. Strokes are never dropped.
 	public _getBoxBoundsInternal(
 		invTargetMatrix: Matrix3D = null,
 		strokeFlag: boolean = true,
