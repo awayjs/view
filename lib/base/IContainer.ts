@@ -38,6 +38,8 @@ export interface IContainer extends IAsset
 
 	scale9Grid: Rectangle;
 
+	readonly inheritScale9?: boolean;
+
 	getEntity(): IEntity;
 
 	getMouseCursor(): string;

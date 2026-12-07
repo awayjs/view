@@ -8,8 +8,10 @@ import { IPickable } from './IPickable';
  * @class RenderableListItem
  */
 export class _Pick_PickableBase extends AbstractionBase {
-	protected _orientedBoxBounds: Box;
-	protected _orientedBoxBoundsDirty: boolean = true;
+	// One cached box per strokeFlag: index 0 measures stroke paths at zero
+	// thickness, index 1 includes rendered thickness.
+	protected _orientedBoxBounds: Box[] = [];
+	protected _orientedBoxBoundsDirty: boolean[] = [true, true];
 	protected _orientedSphereBounds: Sphere;
 	protected _orientedSphereBoundsDirty = true;
 
@@ -33,7 +35,8 @@ export class _Pick_PickableBase extends AbstractionBase {
 	public onInvalidate(): void {
 		super.onInvalidate();
 
-		this._orientedBoxBoundsDirty = true;
+		this._orientedBoxBoundsDirty[0] = true;
+		this._orientedBoxBoundsDirty[1] = true;
 		this._orientedSphereBoundsDirty = true;
 	}
 
@@ -43,8 +46,8 @@ export class _Pick_PickableBase extends AbstractionBase {
 		if (pickable)
 			delete pickable._pickObjects[(<PickEntity> this._pool).id];
 
-		this._orientedBoxBounds = null;
-		this._orientedBoxBoundsDirty = true;
+		this._orientedBoxBounds = [];
+		this._orientedBoxBoundsDirty = [true, true];
 		this._orientedSphereBounds = null;
 		this._orientedSphereBoundsDirty = true;
 
@@ -68,7 +71,8 @@ export class _Pick_PickableBase extends AbstractionBase {
 	}
 
 	public _onInvalidateElements(): void {
-		this._orientedBoxBoundsDirty = true;
+		this._orientedBoxBoundsDirty[0] = true;
+		this._orientedBoxBoundsDirty[1] = true;
 		this._orientedSphereBoundsDirty = true;
 	}
 }
