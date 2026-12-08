@@ -713,9 +713,19 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public clearLocalNode(): void {
 		if (this._localNode) {
 			this._localNode.setParent(undefined);
-			this._localNode.onClear();
+			this._localNode.onClearTree();
 			this._localNode = null;
 		}
+	}
+
+	// A local tree is only used by its cache, so when the local node is
+	// released every node beneath it goes back to the pool as well, even
+	// if its container is still alive.
+	private onClearTree(): void {
+		for (let i: number = 0; i < this._numChildNodes; i++)
+			this._childNodes[i].onClearTree();
+
+		this.onClear();
 	}
 
 	public onClear(): void {
@@ -956,6 +966,13 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
 		const node = (<PartitionNode> this._pool).getNode(entity);
+
+		// A node listed under another parent in this hierarchy is moved:
+		// it leaves that parent's child nodes before it is added here.
+		const parent: ContainerNode = node._parent;
+
+		if (parent && parent != this)
+			parent.removeChildAt(parent._childNodes.indexOf(node));
 
 		node.setParent(this);
 
