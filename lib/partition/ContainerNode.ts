@@ -963,13 +963,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public addChildAt(entity: IContainer, index: number): ContainerNode {
 		const node = (<PartitionNode> this._pool).getNode(entity);
 
-		// A node listed under another parent in this hierarchy is moved:
-		// it leaves that parent's child nodes before it is added here.
-		const parent: ContainerNode = node._parent;
-
-		if (parent && parent != this)
-			parent.removeChildAt(parent._childNodes.indexOf(node));
-
 		node.setParent(this);
 
 		if (index == this._numChildNodes)
