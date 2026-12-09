@@ -49,6 +49,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	private _localView: View | undefined;
 	private _localNode: ContainerNode;
+	private _localPartitionNode: PartitionNode;
 	private _pickObject: IContainer;
 	private _pickObjectNode: ContainerNode | undefined;
 	private _bitmapMaskNode: ContainerNode | undefined;
@@ -693,6 +694,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			const partitionNode = <PartitionNode> this._pool;
 			const container = this.container;
 			const local = partitionNode.partition.getNode(container);
+			this._localPartitionNode = local;
 
 			this._localNode = local.getNode(container);
 
@@ -713,7 +715,11 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public clearLocalNode(): void {
 		if (this._localNode) {
 			this._localNode.setParent(undefined);
-			this._localNode.onClear();
+			// A local tree is only used by its cache, so when it is released
+			// every node in its PartitionNode goes back to the pool, even if
+			// its container is still alive.
+			this._localPartitionNode.onClear();
+			this._localPartitionNode = null;
 			this._localNode = null;
 		}
 	}
