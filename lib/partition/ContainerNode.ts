@@ -70,6 +70,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _orientationMatrix: Matrix3D;
 	public transformDisabled: boolean = false;
 	public maskDisabled: boolean = false;
+	public timelineMasksDisabled: boolean = false;
 
 	private _invisible: boolean;
 	private _maskId: number = -1;
@@ -383,14 +384,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 			const len = timelineMasks.length;
 			this._masks.length = 0;
 
-			// A timeline mask clips only while it is a child of the container
-			// whose child list renders this node. Once it is removed or moved
-			// by script, or when this node is drawn on its own (its parent
-			// node is then the draw root), it no longer applies. A cache
-			// local root (maskDisabled) is rendered by its outer node's
-			// parent.
-			const owner: ContainerNode = (this.maskDisabled && this._parent) ? this._parent : this;
-			const parentContainer: IContainer | undefined = owner._parent?.container;
+			// A timeline mask clips only while it is a sibling. A cache local
+			// root follows its outer node's flag.
+			const disabled: boolean = ((this.maskDisabled && this._parent) ? this._parent : this).timelineMasksDisabled;
 			let scriptMaskListed: boolean = false;
 
 			// Timeline masks resolve the same way as script masks. A cache
@@ -402,7 +398,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 				if (mask === scriptMask)
 					scriptMaskListed = true;
-				else if (!parentContainer || mask.parent !== parentContainer)
+				else if (disabled || mask.parent !== container.parent)
 					continue;
 
 				this._masks.push(this._getMaskNode(mask));
@@ -765,6 +761,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		this._recacheSiblingMask = false;
 		this.transformDisabled = false;
 		this.maskDisabled = false;
+		this.timelineMasksDisabled = false;
 
 		this._masks.length = 0;
 
