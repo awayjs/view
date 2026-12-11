@@ -1,4 +1,4 @@
-import { Box, Matrix3D, PlaneClassification, Plane3D, Vector3D } from '@awayjs/core';
+import { Box, PlaneClassification, Plane3D, Vector3D } from '@awayjs/core';
 
 import { BoundingVolumeBase } from './BoundingVolumeBase';
 import { BoundingVolumePool } from './BoundingVolumePool';
@@ -96,12 +96,7 @@ export class BoundingBox extends BoundingVolumeBase {
 		const targetCoordinateSpace: ContainerNode = <ContainerNode> this._asset;
 		const picker = (<BoundingVolumePool> this._pool).picker;
 
-		// a null invTargetMatrix means local coords to the node
-		const invTargetMatrix: Matrix3D = (targetCoordinateSpace != picker.node)
-			? targetCoordinateSpace.getInverseMatrix3D()
-			: null;
-
-		this._box = picker._getBoxBoundsInternal(invTargetMatrix, this._strokeFlag, this._fastFlag, this._box);
+		this._box = picker._getBoxBoundsInternal(targetCoordinateSpace, this._strokeFlag, this._fastFlag, this._box);
 
 		if (this._box == null)
 			return;

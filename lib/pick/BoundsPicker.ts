@@ -400,7 +400,7 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	// strokeFlag false measures stroke paths at zero thickness, true adds
 	// their rendered thickness. Strokes are never dropped.
 	public _getBoxBoundsInternal(
-		invTargetMatrix: Matrix3D = null,
+		targetNode: ContainerNode = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
 		cache: Box = null,
@@ -447,13 +447,12 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 			// 	}
 
 			// } else {
-			// local pickers measure directly in local coords without multiplying by inverse
+			targetNode = targetNode || <ContainerNode> this._asset;
+
 			for (let i: number = 0; i < numPickers; ++i)
 				target = this._boundsPickers[i]
 					._getBoxBoundsInternal(
-						invTargetMatrix || (this._boundsPickers[i].node != this._asset
-							? (<ContainerNode> this._asset).getInverseMatrix3D()
-							: null),
+						targetNode,
 						strokeFlag,
 						fastFlag,
 						cache,
@@ -476,7 +475,17 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 		if (this._invalid)
 			this.traverse();
 
-		const box: Box = this._getBoxBoundsInternal(matrix3D, strokeFlag, fastFlag);
+		let box: Box = null;
+		const numBoxPickers: number = this._boundsPickers.length;
+		for (let i: number = 0; i < numBoxPickers; ++i)
+			box = (<PickEntity> this._boundsPickers[i])._getBoxBoundsMatrixInternal(
+				matrix3D || (this._boundsPickers[i].node != this._asset
+					? (<ContainerNode> this._asset).getInverseMatrix3D()
+					: null),
+				strokeFlag,
+				fastFlag,
+				null,
+				box);
 
 		if (box == null)
 			return;

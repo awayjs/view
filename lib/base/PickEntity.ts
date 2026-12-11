@@ -276,6 +276,21 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 	// at zero thickness (getRect), index 1 includes rendered thickness
 	// (getBounds). Strokes are never dropped from either.
 	public _getBoxBoundsInternal(
+		targetNode: ContainerNode = null,
+		strokeFlag: boolean = true,
+		fastFlag: boolean = true,
+		cache: Box = null,
+		target: Box = null): Box
+	// eslint-disable-next-line brace-style
+	{
+		const invTargetMatrix: Matrix3D = (targetNode && targetNode != this._asset)
+			? targetNode.getInverseMatrix3D()
+			: null;
+
+		return this._getBoxBoundsMatrixInternal(invTargetMatrix, strokeFlag, fastFlag, cache, target);
+	}
+
+	public _getBoxBoundsMatrixInternal(
 		invTargetMatrix: Matrix3D = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
@@ -340,7 +355,7 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		if (this._invalid)
 			this._update();
 
-		const box: Box = this._getBoxBoundsInternal(matrix3D, strokeFlag);
+		const box: Box = this._getBoxBoundsMatrixInternal(matrix3D, strokeFlag);
 
 		if (box == null)
 			return;
