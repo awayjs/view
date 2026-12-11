@@ -475,22 +475,31 @@ export class ContainerNode extends AbstractionBase implements INode {
 			nodeAncestor = nodeAncestor.parent;
 		}
 
-		// 2) Stage root. The top ancestor is the global container of
-		// any Partition, and the mask is connected to this
-		// hierarchy's global ContainerNode, so the mask has a full
-		// parent chain. A draw parents the draw source and its
-		// descendants into this hierarchy, so a mask under the drawn
-		// source is already connected here.
-		if (topIsPartitionGlobal && connected)
+		// The mask shares a display root with its owner when its top
+		// ancestor is the global container of any Partition, or is the
+		// top of the owner's own display chain (an off-stage tree that
+		// holds both). Only a mask with neither is an orphan.
+		let ownerTop: IContainer = this.container;
+
+		while (ownerTop.parent)
+			ownerTop = ownerTop.parent;
+
+		const sameRoot: boolean = topIsPartitionGlobal || top === ownerTop;
+
+		// 2) Connected. The mask shares a display root with its owner
+		// and is connected to this hierarchy's global ContainerNode, so
+		// it has a full parent chain. A draw parents the draw source and
+		// its descendants into this hierarchy, so a mask under the drawn
+		// source is already connected here, on or off the stage.
+		if (sameRoot && connected)
 			return maskNode;
 
-		// 3) SceneImage2D root, not the stage. The top ancestor is
-		// the global container of any Partition, including the
-		// SceneImage2D root being drawn into, but the mask is not
-		// connected to this hierarchy's global ContainerNode. An
-		// empty mask node is returned, so the mask layer is applied
-		// with no mask pixels and the owner is fully clipped.
-		if (topIsPartitionGlobal)
+		// 3) Not connected. The mask shares a display root with its
+		// owner but is outside the hierarchy being rendered, such as a
+		// mask outside a drawn source. An empty mask node is returned,
+		// so the mask layer is applied with no mask pixels and the owner
+		// is fully clipped.
+		if (sameRoot)
 			return ContainerNode._getEmptyMaskNode(globalNode);
 
 		// 4) Orphan. Building the node of the top ancestor parents
