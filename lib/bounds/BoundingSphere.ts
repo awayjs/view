@@ -76,17 +76,7 @@ export class BoundingSphere extends BoundingVolumeBase {
 		const targetCoordinateSpace: ContainerNode = <ContainerNode> this._asset;
 		const picker = (<BoundingVolumePool> this._pool).picker;
 
-		let matrix3D: Matrix3D;
-		if (targetCoordinateSpace == picker.node) {
-			matrix3D = picker.node.container.transform.matrix3D;
-		} else {
-			matrix3D = picker.node.getMatrix3D().clone();
-
-			if (targetCoordinateSpace.parent)
-				matrix3D.append(targetCoordinateSpace.parent.getInverseMatrix3D());
-		}
-
-		this._sphere = picker._getSphereBoundsInternal(null, matrix3D, this._strokeFlag, this._fastFlag, this._sphere);
+		this._sphere = picker._getSphereBoundsInternal(null, targetCoordinateSpace, this._strokeFlag, this._fastFlag, this._sphere);
 
 		const matrix: Matrix3D = picker.node.getMatrix3D();
 

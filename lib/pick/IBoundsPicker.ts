@@ -1,4 +1,4 @@
-import { Box, Vector3D, Sphere, IEventDispatcher, Matrix3D } from '@awayjs/core';
+import { Box, Vector3D, Sphere, IEventDispatcher } from '@awayjs/core';
 import { ContainerNode } from '../partition/ContainerNode';
 import { INode } from '../partition/INode';
 
@@ -15,6 +15,6 @@ export interface IBoundsPicker extends IEventDispatcher
 
 	_getBoxBoundsInternal(targetNode?: ContainerNode, strokeFlag?: boolean, fastFlag?: boolean, cache?: Box, target?: Box): Box
 
-	_getSphereBoundsInternal(center?: Vector3D, matrix3D?: Matrix3D, strokeFlag?: boolean, fastFlag?: boolean, cache?: Sphere, target?: Sphere): Sphere
+	_getSphereBoundsInternal(center?: Vector3D, targetNode?: ContainerNode, strokeFlag?: boolean, fastFlag?: boolean, cache?: Sphere, target?: Sphere): Sphere
 
 }

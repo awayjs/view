@@ -465,7 +465,7 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 	public _getSphereBoundsInternal(
 		center: Vector3D = null,
-		matrix3D: Matrix3D = null,
+		targetNode: ContainerNode = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
 		cache: Sphere = null,
@@ -475,17 +475,9 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 		if (this._invalid)
 			this.traverse();
 
-		let box: Box = null;
-		const numBoxPickers: number = this._boundsPickers.length;
-		for (let i: number = 0; i < numBoxPickers; ++i)
-			box = (<PickEntity> this._boundsPickers[i])._getBoxBoundsMatrixInternal(
-				matrix3D || (this._boundsPickers[i].node != this._asset
-					? (<ContainerNode> this._asset).getInverseMatrix3D()
-					: null),
-				strokeFlag,
-				fastFlag,
-				null,
-				box);
+		targetNode = targetNode || <ContainerNode> this._asset;
+
+		const box: Box = this._getBoxBoundsInternal(targetNode, strokeFlag, fastFlag);
 
 		if (box == null)
 			return;
@@ -499,24 +491,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 		const numPickers: number = this._boundsPickers.length;
 		if (numPickers > 0) {
-			const node: INode = <INode> this._asset;
-			const m: Matrix3D = new Matrix3D();
-			for (let i: number = 0; i < numPickers; ++i) {
-				if (this._boundsPickers[i].node != node) {
-					if (matrix3D)
-						m.copyFrom(matrix3D);
-					else
-						m.identity();
-
-					m.prepend(this._boundsPickers[i].node.container.transform.matrix3D);
-					if (this._boundsPickers[i].node.container._registrationMatrix3D)
-						m.prepend(this._boundsPickers[i].node.container._registrationMatrix3D);
-
-					target = this._boundsPickers[i]._getSphereBoundsInternal(center, m, strokeFlag, fastFlag, cache, target);
-				} else {
-					target = this._boundsPickers[i]._getSphereBoundsInternal(center, matrix3D, strokeFlag, fastFlag, cache, target);
-				}
-			}
+			for (let i: number = 0; i < numPickers; ++i)
+				target = this._boundsPickers[i]._getSphereBoundsInternal(center, targetNode, strokeFlag, fastFlag, cache, target);
 		}
 
 		return target;

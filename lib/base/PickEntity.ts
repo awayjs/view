@@ -283,21 +283,6 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		target: Box = null): Box
 	// eslint-disable-next-line brace-style
 	{
-		const invTargetMatrix: Matrix3D = (targetNode && targetNode != this._asset)
-			? targetNode.getInverseMatrix3D()
-			: null;
-
-		return this._getBoxBoundsMatrixInternal(invTargetMatrix, strokeFlag, fastFlag, cache, target);
-	}
-
-	public _getBoxBoundsMatrixInternal(
-		invTargetMatrix: Matrix3D = null,
-		strokeFlag: boolean = true,
-		fastFlag: boolean = true,
-		cache: Box = null,
-		target: Box = null): Box
-	// eslint-disable-next-line brace-style
-	{
 		if (this._invalid)
 			this._update();
 
@@ -307,9 +292,9 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 
 			let matrix3D;
 
-			if (invTargetMatrix) { // a null invTargetMatrix means local coords to the node so matrix3D is identity
+			if (targetNode && targetNode != this._asset) {
 				matrix3D = (<ContainerNode> this._asset).getMatrix3D().clone();
-				matrix3D.append(invTargetMatrix);
+				matrix3D.append(targetNode.getInverseMatrix3D());
 			}
 
 			if (fastFlag) {
@@ -345,7 +330,7 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 
 	public _getSphereBoundsInternal(
 		center: Vector3D = null,
-		matrix3D: Matrix3D = null,
+		targetNode: ContainerNode = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
 		cache: Sphere = null,
@@ -355,7 +340,14 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		if (this._invalid)
 			this._update();
 
-		const box: Box = this._getBoxBoundsMatrixInternal(matrix3D, strokeFlag);
+		const box: Box = this._getBoxBoundsInternal(targetNode, strokeFlag);
+
+		let matrix3D: Matrix3D;
+
+		if (targetNode && targetNode != this._asset) {
+			matrix3D = (<ContainerNode> this._asset).getMatrix3D().clone();
+			matrix3D.append(targetNode.getInverseMatrix3D());
+		}
 
 		if (box == null)
 			return;
