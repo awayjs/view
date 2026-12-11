@@ -469,11 +469,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (connected)
 			return maskNode;
 
-		// Top ancestor is a partition global.
-		const topIsPartitionGlobal: boolean = Partition.isGlobalContainer(top);
-
 		// 3) Under a partition global, but not connected here. Fully clipped.
-		if (topIsPartitionGlobal)
+		if (Partition.isGlobalContainer(top))
 			return ContainerNode._getEmptyMaskNode(globalNode);
 
 		// 4) Orphan. Build its own tree.
