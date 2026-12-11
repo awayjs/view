@@ -39,8 +39,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	private static _nullTransform: Transform = new Transform();
 	private static _emptyMaskNode: ContainerNode;
-	// Skip adding children while an orphan mask chain is built.
-	private static _initChildren: boolean = true;
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
 
@@ -437,7 +435,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	/**
 	 * The mask's node: under the local root, connected here,
-	 * under a partition global but not connected, sharing this container's top, or an orphan.
+	 * under a partition global but not connected, or an orphan.
 	 */
 	private _getMaskNode(mask: IContainer): ContainerNode {
 		const globalNode: PartitionNode = this.partitionNode.globalNode.partitionNode;
@@ -478,38 +476,10 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (topIsPartitionGlobal)
 			return ContainerNode._getEmptyMaskNode(globalNode);
 
-		let containerTop: IContainer = this.container;
+		// 4) Orphan. Build its own tree.
+		globalNode.getNode(top);
 
-		while (containerTop.parent)
-			containerTop = containerTop.parent;
-
-		let node: ContainerNode;
-
-		if (top === containerTop) {
-			// 4) Shares a top with this container. Link the mask to its ancestors without adding their other children.
-			node = maskNode || globalNode.getNode(mask);
-
-			ContainerNode._initChildren = false;
-
-			let childNode: ContainerNode = node;
-			let ancestor: IContainer = mask.parent;
-
-			while (ancestor && !childNode.parent) {
-				const parentNode: ContainerNode = globalNode.getNode(ancestor);
-
-				childNode.setParent(parentNode);
-				parentNode._childNodes.push(childNode);
-				parentNode._numChildNodes++;
-				childNode = parentNode;
-				ancestor = ancestor.parent;
-			}
-
-			ContainerNode._initChildren = true;
-		} else {
-			// 5) Orphan. Build its own tree.
-			globalNode.getNode(top);
-			node = globalNode.getNode(mask);
-		}
+		const node: ContainerNode = globalNode.getNode(mask);
 
 		let ancestor: IContainer = mask;
 
@@ -664,8 +634,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public init(container: IContainer, partitionNode: PartitionNode) {
 		super.init(container, partitionNode, true);
 
-		if (ContainerNode._initChildren)
-			container._initNode(this);
+		container._initNode(this);
 
 		container._containerNodes[partitionNode.id] = this;
 
