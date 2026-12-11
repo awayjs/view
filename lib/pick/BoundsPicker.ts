@@ -412,11 +412,6 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 		const numPickers: number = this._boundsPickers.length;
 		if (numPickers > 0) {
-			const node: INode = <INode> this._asset;
-			const m: Matrix3D = new Matrix3D();
-
-			let matrix3D;
-
 			// if (fastFlag) {
 			// 	let obb: Box;
 			// 	const strokeIndex: number = strokeFlag ? 1 : 0;
@@ -452,12 +447,13 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 			// 	}
 
 			// } else {
-			matrix3D = invTargetMatrix ? invTargetMatrix : (<ContainerNode> this._asset).getInverseMatrix3D();
-
+			// local pickers measure directly in local coords without multiplying by inverse
 			for (let i: number = 0; i < numPickers; ++i)
 				target = this._boundsPickers[i]
 					._getBoxBoundsInternal(
-						matrix3D,
+						invTargetMatrix || (this._boundsPickers[i].node != this._asset
+							? (<ContainerNode> this._asset).getInverseMatrix3D()
+							: null),
 						strokeFlag,
 						fastFlag,
 						cache,
