@@ -381,16 +381,33 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		if (timelineMasks) {
 			const len = timelineMasks.length;
-			this._masks.length = len;
+			this._masks.length = 0;
+
+			// A timeline mask clips only while it is a child of the container
+			// whose child list renders this node. Once it is removed or moved
+			// by script, or when this node is drawn on its own (its parent
+			// node is then the draw root), it no longer applies. A cache
+			// local root (maskDisabled) is rendered by its outer node's
+			// parent.
+			const owner: ContainerNode = (this.maskDisabled && this._parent) ? this._parent : this;
+			const parentContainer: IContainer | undefined = owner._parent?.container;
+			let scriptMaskListed: boolean = false;
 
 			// Timeline masks resolve the same way as script masks. A cache
 			// local root (maskDisabled) has its sibling masks outside its own
 			// PartitionNode, so a plain getNode there, or in an outer cache's
 			// PartitionNode, could return an orphaned node.
 			for (let i = 0; i < len; i++) {
-				this._masks[i] = this._getMaskNode(timelineMasks[i]);
+				const mask: IContainer = timelineMasks[i];
+
+				if (mask === scriptMask)
+					scriptMaskListed = true;
+				else if (!parentContainer || mask.parent !== parentContainer)
+					continue;
+
+				this._masks.push(this._getMaskNode(mask));
 			}
-			if (scriptMask && !timelineMasks.includes(scriptMask))
+			if (scriptMask && !scriptMaskListed)
 				this._masks.push(this._getMaskNode(scriptMask));
 
 		} else if (scriptMask) {
