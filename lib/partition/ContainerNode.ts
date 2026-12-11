@@ -429,7 +429,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	/**
 	 * The mask's node: under the local root, connected here,
-	 * under a partition global but not connected, or an orphan.
+	 * under a partition global but not connected, sharing this container's top, or an orphan.
 	 */
 	private _getMaskNode(mask: IContainer): ContainerNode {
 		const globalNode: PartitionNode = this.partitionNode.globalNode.partitionNode;
@@ -470,25 +470,40 @@ export class ContainerNode extends AbstractionBase implements INode {
 		if (topIsPartitionGlobal)
 			return ContainerNode._getEmptyMaskNode(globalNode);
 
-		// 4) Orphan. Link the mask to its ancestors without adding their other children.
-		const node: ContainerNode = maskNode || globalNode.getNode(mask);
+		let containerTop: IContainer = this.container;
 
-		ContainerNode._initChildren = false;
+		while (containerTop.parent)
+			containerTop = containerTop.parent;
 
-		let childNode: ContainerNode = node;
-		let ancestor: IContainer = mask.parent;
+		let node: ContainerNode;
 
-		while (ancestor && !childNode.parent) {
-			const parentNode: ContainerNode = globalNode.getNode(ancestor);
+		if (top === containerTop) {
+			// 4) Shares a top with this container. Link the mask to its ancestors without adding their other children.
+			node = maskNode || globalNode.getNode(mask);
 
-			childNode.setParent(parentNode);
-			childNode = parentNode;
-			ancestor = ancestor.parent;
+			ContainerNode._initChildren = false;
+
+			let childNode: ContainerNode = node;
+			let ancestor: IContainer = mask.parent;
+
+			while (ancestor && !childNode.parent) {
+				const parentNode: ContainerNode = globalNode.getNode(ancestor);
+
+				childNode.setParent(parentNode);
+				parentNode._childNodes.push(childNode);
+				parentNode._numChildNodes++;
+				childNode = parentNode;
+				ancestor = ancestor.parent;
+			}
+
+			ContainerNode._initChildren = true;
+		} else {
+			// 5) Orphan. Build its own tree.
+			globalNode.getNode(top);
+			node = globalNode.getNode(mask);
 		}
 
-		ContainerNode._initChildren = true;
-
-		ancestor = mask;
+		let ancestor: IContainer = mask;
 
 		// Unregister the chain so later moves do not update it.
 		while (ancestor) {
