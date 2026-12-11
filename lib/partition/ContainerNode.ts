@@ -39,6 +39,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	private static _nullTransform: Transform = new Transform();
 	private static _emptyMaskNode: ContainerNode;
+	// False while an orphan mask chain is built, so a new ancestor node
+	// does not add its display children (see _getMaskNode).
+	private static _initChildren: boolean = true;
 	private static _tempVector3D: Vector3D = new Vector3D();
 	public static nullColorTransform = new ColorTransform();
 
@@ -427,9 +430,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	/**
 	 * The node of a script mask. The mask's parent chain is checked
-	 * in order: the local root, a partition global root that is
-	 * connected here, a partition global root that is not connected
-	 * here, then an orphan chain. The numbered comments below mark
+	 * in order: the local root, a node connected to this hierarchy's
+	 * global ContainerNode, a partition global root that is not
+	 * connected here, then an orphan chain. The numbered comments below mark
 	 * each case.
 	 */
 	private _getMaskNode(mask: IContainer): ContainerNode {
@@ -449,8 +452,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		// True when the top ancestor is the global container of any
 		// Partition. This does not say which Partition, and it is not
-		// specifically the stage. Cases 2 and 3 both require it. An
-		// orphan chain is not the global container of any Partition.
+		// specifically the stage. Case 3 requires it. An orphan
+		// chain is not the global container of any Partition.
 		const topIsPartitionGlobal: boolean = Partition.isGlobalContainer(top);
 
 		// Whether the mask already has a node in this hierarchy's
@@ -475,46 +478,55 @@ export class ContainerNode extends AbstractionBase implements INode {
 			nodeAncestor = nodeAncestor.parent;
 		}
 
-		// The mask shares a display root with its owner when its top
-		// ancestor is the global container of any Partition, or is the
-		// top of the owner's own display chain (an off-stage tree that
-		// holds both). Only a mask with neither is an orphan.
-		let ownerTop: IContainer = this.container;
-
-		while (ownerTop.parent)
-			ownerTop = ownerTop.parent;
-
-		const sameRoot: boolean = topIsPartitionGlobal || top === ownerTop;
-
-		// 2) Connected. The mask shares a display root with its owner
-		// and is connected to this hierarchy's global ContainerNode, so
-		// it has a full parent chain. A draw parents the draw source and
-		// its descendants into this hierarchy, so a mask under the drawn
-		// source is already connected here, on or off the stage.
-		if (sameRoot && connected)
+		// 2) Connected. The mask is connected to this hierarchy's global
+		// ContainerNode, so it has a full parent chain. A draw parents
+		// the draw source and its descendants into this hierarchy, so a
+		// mask under the drawn source is connected here, on or off the
+		// stage.
+		if (connected)
 			return maskNode;
 
-		// 3) Not connected. The mask shares a display root with its
-		// owner but is outside the hierarchy being rendered, such as a
-		// mask outside a drawn source. An empty mask node is returned,
-		// so the mask layer is applied with no mask pixels and the owner
-		// is fully clipped.
-		if (sameRoot)
+		// 3) Partition global root, not connected. The top ancestor is
+		// the global container of any Partition, including the
+		// SceneImage2D root being drawn into, but the mask is not
+		// connected to this hierarchy's global ContainerNode. An empty
+		// mask node is returned, so the mask layer is applied with no
+		// mask pixels and the owner is fully clipped.
+		if (topIsPartitionGlobal)
 			return ContainerNode._getEmptyMaskNode(globalNode);
 
-		// 4) Orphan. Building the node of the top ancestor parents
-		// the nodes below it, composing the mask's full-chain
-		// transform once. The delete below removes the mask's and
-		// its ancestors' _containerNodes[globalNode.id]
-		// registrations, not the nodes themselves. The nodes stay
-		// parented to each other, but later moves of the top, a mid
-		// ancestor, or the mask itself do not notify them, so the
-		// composed transform is frozen at assignment.
-		globalNode.getNode(top);
+		// 4) Orphan. The mask's top ancestor is not a partition global
+		// root, so the mask is placed by its full display chain up to
+		// that top. This includes an off-stage tree that also holds the
+		// owner, when the owner is part of a drawn source and the mask
+		// is outside it. Only the mask's own ancestors get nodes: a new
+		// ancestor node does not add its display children, so a node
+		// already parented in this hierarchy, such as a drawn source, is
+		// not moved. The mask node itself is built in full, with its
+		// children. The delete below removes the mask's and its
+		// ancestors' _containerNodes[globalNode.id] registrations, not
+		// the nodes themselves. The nodes stay parented to each other,
+		// but later moves of the top, a mid ancestor, or the mask itself
+		// do not notify them, so the composed transform is frozen at
+		// assignment.
+		const node: ContainerNode = maskNode || globalNode.getNode(mask);
 
-		const node: ContainerNode = globalNode.getNode(mask);
+		ContainerNode._initChildren = false;
 
-		let ancestor: IContainer = mask;
+		let childNode: ContainerNode = node;
+		let ancestor: IContainer = mask.parent;
+
+		while (ancestor && !childNode.parent) {
+			const parentNode: ContainerNode = globalNode.getNode(ancestor);
+
+			childNode.setParent(parentNode);
+			childNode = parentNode;
+			ancestor = ancestor.parent;
+		}
+
+		ContainerNode._initChildren = true;
+
+		ancestor = mask;
 
 		while (ancestor) {
 			delete ancestor._containerNodes[globalNode.id];
@@ -666,7 +678,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public init(container: IContainer, partitionNode: PartitionNode) {
 		super.init(container, partitionNode, true);
 
-		container._initNode(this);
+		if (ContainerNode._initChildren)
+			container._initNode(this);
 
 		container._containerNodes[partitionNode.id] = this;
 
