@@ -1,4 +1,4 @@
-console.debug("AwayJS - View - 0.6.103");
+console.debug("AwayJS - View - 0.6.104");
 
 
 
