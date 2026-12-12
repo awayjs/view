@@ -276,7 +276,7 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 	// at zero thickness (getRect), index 1 includes rendered thickness
 	// (getBounds). Strokes are never dropped from either.
 	public _getBoxBoundsInternal(
-		invTargetMatrix: Matrix3D = null,
+		targetNode: ContainerNode = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
 		cache: Box = null,
@@ -292,9 +292,9 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 
 			let matrix3D;
 
-			if (invTargetMatrix) { // a null invTargetMatrix means local coords to the node so matrix3D is identity
+			if (targetNode && targetNode != this._asset) {
 				matrix3D = (<ContainerNode> this._asset).getMatrix3D().clone();
-				matrix3D.append(invTargetMatrix);
+				matrix3D.append(targetNode.getInverseMatrix3D());
 			}
 
 			if (fastFlag) {
@@ -330,7 +330,7 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 
 	public _getSphereBoundsInternal(
 		center: Vector3D = null,
-		matrix3D: Matrix3D = null,
+		targetNode: ContainerNode = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
 		cache: Sphere = null,
@@ -340,7 +340,14 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 		if (this._invalid)
 			this._update();
 
-		const box: Box = this._getBoxBoundsInternal(matrix3D, strokeFlag);
+		const box: Box = this._getBoxBoundsInternal(targetNode, strokeFlag);
+
+		let matrix3D: Matrix3D;
+
+		if (targetNode && targetNode != this._asset) {
+			matrix3D = (<ContainerNode> this._asset).getMatrix3D().clone();
+			matrix3D.append(targetNode.getInverseMatrix3D());
+		}
 
 		if (box == null)
 			return;

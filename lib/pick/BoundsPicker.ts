@@ -400,7 +400,7 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	// strokeFlag false measures stroke paths at zero thickness, true adds
 	// their rendered thickness. Strokes are never dropped.
 	public _getBoxBoundsInternal(
-		invTargetMatrix: Matrix3D = null,
+		targetNode: ContainerNode = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
 		cache: Box = null,
@@ -447,13 +447,12 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 			// 	}
 
 			// } else {
-			// local pickers measure directly in local coords without multiplying by inverse
+			targetNode = targetNode || <ContainerNode> this._asset;
+
 			for (let i: number = 0; i < numPickers; ++i)
 				target = this._boundsPickers[i]
 					._getBoxBoundsInternal(
-						invTargetMatrix || (this._boundsPickers[i].node != this._asset
-							? (<ContainerNode> this._asset).getInverseMatrix3D()
-							: null),
+						targetNode,
 						strokeFlag,
 						fastFlag,
 						cache,
@@ -466,7 +465,7 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 	public _getSphereBoundsInternal(
 		center: Vector3D = null,
-		matrix3D: Matrix3D = null,
+		targetNode: ContainerNode = null,
 		strokeFlag: boolean = true,
 		fastFlag: boolean = true,
 		cache: Sphere = null,
@@ -476,7 +475,9 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 		if (this._invalid)
 			this.traverse();
 
-		const box: Box = this._getBoxBoundsInternal(matrix3D, strokeFlag, fastFlag);
+		targetNode = targetNode || <ContainerNode> this._asset;
+
+		const box: Box = this._getBoxBoundsInternal(targetNode, strokeFlag, fastFlag);
 
 		if (box == null)
 			return;
@@ -490,24 +491,8 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 
 		const numPickers: number = this._boundsPickers.length;
 		if (numPickers > 0) {
-			const node: INode = <INode> this._asset;
-			const m: Matrix3D = new Matrix3D();
-			for (let i: number = 0; i < numPickers; ++i) {
-				if (this._boundsPickers[i].node != node) {
-					if (matrix3D)
-						m.copyFrom(matrix3D);
-					else
-						m.identity();
-
-					m.prepend(this._boundsPickers[i].node.container.transform.matrix3D);
-					if (this._boundsPickers[i].node.container._registrationMatrix3D)
-						m.prepend(this._boundsPickers[i].node.container._registrationMatrix3D);
-
-					target = this._boundsPickers[i]._getSphereBoundsInternal(center, m, strokeFlag, fastFlag, cache, target);
-				} else {
-					target = this._boundsPickers[i]._getSphereBoundsInternal(center, matrix3D, strokeFlag, fastFlag, cache, target);
-				}
-			}
+			for (let i: number = 0; i < numPickers; ++i)
+				target = this._boundsPickers[i]._getSphereBoundsInternal(center, targetNode, strokeFlag, fastFlag, cache, target);
 		}
 
 		return target;
