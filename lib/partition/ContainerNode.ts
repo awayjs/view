@@ -896,7 +896,16 @@ export class ContainerNode extends AbstractionBase implements INode {
 	 */
 	public isRenderable(): boolean {
 		// if container is invisible - all child nodes automatically invisible to
-		return  this.getMaskId() != -1 || !this.isInvisible() && this.getColorTransform()._isRenderable();
+		return  this.getMaskId() != -1 || !this.isInvisible() && this.getColorTransform()._isRenderable()
+			&& !this._hasBlendWithoutLayer();
+	}
+
+	// ALPHA and ERASE are not drawn unless the parent is a layer, as in Flash
+	private _hasBlendWithoutLayer(): boolean {
+		const blendMode = this.container.blendMode;
+
+		return (blendMode === BlendMode.ALPHA || blendMode === BlendMode.ERASE)
+			&& !(this.parent && ContainerNode._containerRendersToImage(this.parent.container));
 	}
 
 	/**
