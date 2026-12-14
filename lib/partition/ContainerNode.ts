@@ -330,12 +330,15 @@ export class ContainerNode extends AbstractionBase implements INode {
 			// a filtered cache applies its colour transform to the filtered image instead
 			const filters = this.transformDisabled && this._parent?.container.filters;
 			const parentColorTransform = this._parent?.getColorTransform();
-			// no parent transform to combine: use the node's own transform
-			if (!parentColorTransform || parentColorTransform === ContainerNode.nullColorTransform || (filters && filters.length > 0)) {
-				this._colorTransform = undefined;
+			// no parent transform to combine: the node's own transform
+			if (!parentColorTransform || parentColorTransform.isIdentity() || (filters && filters.length > 0)) {
+				this._colorTransform = colorTransform;
+			} else if (colorTransform.isIdentity()) {
+				// the node's own transform is identity: the parent's transform
+				this._colorTransform = parentColorTransform;
 			} else {
-				if (!this._colorTransform)
-					this._colorTransform = new ColorTransform();
+				// new object: _colorTransform may be a shared transform
+				this._colorTransform = new ColorTransform();
 
 				this._colorTransform.copyFrom(parentColorTransform);
 				// we MUST prepend real transform in cached phase, but reset in cached image render phase
@@ -350,10 +353,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 			}*/
 
 		}
-
-		// no parent transform was combined: the node's own transform
-		if (!this._colorTransform)
-			return this.transformDisabled ? ContainerNode.nullColorTransform : this.container.transform.colorTransform;
 
 		return this._colorTransform;
 	}
