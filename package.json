@@ -42,12 +42,12 @@
   },
   "homepage": "https://github.com/awayjs/view#readme",
   "peerDependencies": {
-    "@awayjs/core": "^0.9.0",
+    "@awayjs/core": "^0.9.67",
     "@awayjs/stage": "^0.11.0",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
-    "@awayjs/core": "^0.9.0",
+    "@awayjs/core": "^0.9.67",
     "@awayjs/stage": "^0.11.0",
     "@rollup/plugin-commonjs": "^18.0.0",
     "@rollup/plugin-terser": "^0.4.3",
