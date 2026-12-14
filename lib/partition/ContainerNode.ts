@@ -326,16 +326,23 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 			this._hierarchicalPropsDirty ^= HierarchicalProperty.COLOR_TRANSFORM;
 
-			if (!this._colorTransform)
+			const colorTransform = this.transformDisabled ? ContainerNode.nullColorTransform : container.transform.colorTransform;
+			// a filtered cache applies its colour transform to the filtered image instead
+			const filters = this.transformDisabled && this._parent?.container.filters;
+			const parentColorTransform = this._parent?.getColorTransform();
+			// no parent transform to combine: the node's own transform
+			if (!parentColorTransform || parentColorTransform.isIdentity() || (filters && filters.length > 0)) {
+				this._colorTransform = colorTransform;
+			} else if (colorTransform.isIdentity()) {
+				// the node's own transform is identity: the parent's transform
+				this._colorTransform = parentColorTransform;
+			} else {
+				// new object: _colorTransform may be a shared transform
 				this._colorTransform = new ColorTransform();
 
-			const colorTransform = this.transformDisabled ? ContainerNode.nullColorTransform : container.transform.colorTransform;
-			if (this._parent && this._parent.getColorTransform()) {
-				this._colorTransform.copyFrom(this._parent.getColorTransform());
+				this._colorTransform.copyFrom(parentColorTransform);
 				// we MUST prepend real transform in cached phase, but reset in cached image render phase
 				this._colorTransform.prepend(colorTransform);
-			} else {
-				this._colorTransform.copyFrom(colorTransform);
 			}
 
 			/*
@@ -347,7 +354,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		}
 
-		return this._colorTransform || ContainerNode.nullColorTransform;
+		return this._colorTransform;
 	}
 
 	/**
