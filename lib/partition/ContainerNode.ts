@@ -711,10 +711,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// Notify owners before this node is unregistered.
 		this._invalidateAppliedMaskOwners();
 
-		if (this._bitmapMaskNode) {
-			this._bitmapMaskNode.clear();
-			this._bitmapMaskNode = undefined;
-		}
+		// The mask node is cleared by its own container, not by this owner.
+		this._bitmapMaskNode = undefined;
 
 		if (container)
 			delete container._containerNodes[this._pool.id];
@@ -786,9 +784,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		if (this._pickObject)
 			this._pickObjectNode.clear();
-
-		if (this._bitmapMaskNode)
-			this._bitmapMaskNode.clear();
 	}
 
 	public isInFrustum(
