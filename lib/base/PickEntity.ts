@@ -292,7 +292,10 @@ export class PickEntity extends AbstractionBase implements IAbstractionPool, IEn
 
 			let matrix3D;
 
-			if (targetNode && targetNode != this._asset) {
+			if (targetNode && targetNode == (<ContainerNode> this._asset).partitionNode.globalNode) {
+				// world space includes the root transform
+				matrix3D = (<ContainerNode> this._asset).getMatrix3D();
+			} else if (targetNode && targetNode != this._asset) {
 				matrix3D = (<ContainerNode> this._asset).getMatrix3D().clone();
 				matrix3D.append(targetNode.getInverseMatrix3D());
 			}
