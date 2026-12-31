@@ -62,6 +62,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _positionDirty: boolean;
 	private _scale9Container: ContainerNode;
 	private _matrix3D: Matrix3D = new Matrix3D();
+	private _globalTransformVersion: number = -1;
 	private _colorTransform: ColorTransform;
 	private _inverseMatrix3D: Matrix3D;
 	private _inverseMatrix3DDirty: boolean = true;
@@ -251,8 +252,28 @@ export class ContainerNode extends AbstractionBase implements INode {
 		return this._inverseMatrix3D || (this._inverseMatrix3D = new Matrix3D());
 	}
 
+	// A node outside the global node's tree (an off-stage mask tree) still
+	// sits in the global node's space, so it takes the global transform.
+	private _outsideGlobalTree(): boolean {
+		const globalNode: ContainerNode = this.partitionNode.globalNode;
+
+		if (this === globalNode)
+			return false;
+
+		let top: ContainerNode = this;
+
+		while (top._parent)
+			top = top._parent;
+
+		return top !== globalNode;
+	}
+
 	public getMatrix3D(): Matrix3D {
-		if (this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION) {
+		const outside: boolean = this._outsideGlobalTree();
+		const version: number = outside ? this.partitionNode.partition.globalTransformVersion : 0;
+
+		if ((this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION)
+			|| (outside && version !== this._globalTransformVersion)) {
 			const container: IContainer = this.container;
 
 			this._matrix3D.copyFrom(this.transformDisabled ? ContainerNode._nullTransform.matrix3D : container.transform.matrix3D);
@@ -271,6 +292,12 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 			if (this._parent)
 				this._matrix3D.append(this._parent.getMatrix3D());
+			else if (outside)
+				this._matrix3D.append(this.partitionNode.globalNode.getMatrix3D());
+
+			this._globalTransformVersion = version;
+			this._positionDirty = true;
+			this._inverseMatrix3DDirty = true;
 
 			// scrollRect-masks are childs of the object that have the scrollRect applied
 			// to support scrolling we need to:
@@ -1029,6 +1056,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// Set before propagating, so a child's invalidate() reaching this
 		// node does not mark it invalid for a move that is only a move.
 		this._invalidatingProperty = property;
+
+		if ((property & HierarchicalProperty.SCENE_TRANSFORM_POSITION) && this === this.partitionNode.globalNode)
+			this.partitionNode.partition.globalTransformVersion++;
 
 		// A sibling mask in the parent (same parent container as this
 		// node's scene node, which shares this container) is not
