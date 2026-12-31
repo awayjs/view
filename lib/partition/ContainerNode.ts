@@ -63,6 +63,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 	private _scale9Container: ContainerNode;
 	private _matrix3D: Matrix3D = new Matrix3D();
 	private _globalTransformVersion: number = -1;
+	// -1: not cached, 0: inside the global node's tree, 1: outside it
+	private _globalTreeState: number = -1;
+	private _globalTreeSubtreeCached: boolean = false;
 	private _colorTransform: ColorTransform;
 	private _inverseMatrix3D: Matrix3D;
 	private _inverseMatrix3DDirty: boolean = true;
@@ -254,26 +257,87 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 	// A node outside the global node's tree (an off-stage mask tree) still
 	// sits in the global node's space, so it takes the global transform.
-	private _outsideGlobalTree(): boolean {
+	private _updateGlobalTreeState(): number {
 		const globalNode: ContainerNode = this.partitionNode.globalNode;
 
-		if (this === globalNode)
-			return false;
+		if (this === globalNode) {
+			this._globalTreeState = 0;
+			this._markGlobalTreeCached();
+			return 0;
+		}
 
 		let top: ContainerNode = this;
 
-		while (top._parent)
+		while (top._parent && (top === this || top === globalNode || top._globalTreeState < 0))
 			top = top._parent;
 
-		return top !== globalNode;
+		const state: number = (top !== this && top !== globalNode && top._globalTreeState >= 0)
+			? top._globalTreeState
+			: (top !== globalNode ? 1 : 0);
+
+		let node: ContainerNode = this;
+
+		while (node !== top) {
+			if (node !== globalNode || !node._parent)
+				node._globalTreeState = state;
+
+			node = node._parent;
+		}
+
+		if (top !== globalNode || !top._parent)
+			top._globalTreeState = state;
+
+		this._markGlobalTreeCached();
+
+		return state;
+	}
+
+	private _markGlobalTreeCached(): void {
+		let node: ContainerNode = this;
+
+		while (node && !node._globalTreeSubtreeCached) {
+			node._globalTreeSubtreeCached = true;
+			node = node._parent;
+		}
+	}
+
+	private _invalidateGlobalTreeState(): void {
+		this._globalTreeState = -1;
+
+		if (!this._globalTreeSubtreeCached)
+			return;
+
+		this._globalTreeSubtreeCached = false;
+
+		const children: ContainerNode[] = this._childNodes;
+
+		for (let i: number = 0; i < children.length; i++) {
+			const child: ContainerNode = children[i];
+
+			if (child._parent === this)
+				child._invalidateGlobalTreeState();
+		}
+
+		if (this._localNode && this._localNode._parent === this)
+			this._localNode._invalidateGlobalTreeState();
+
+		if (this._pickObjectNode && this._pickObjectNode._parent === this)
+			this._pickObjectNode._invalidateGlobalTreeState();
+
+		if (this._scrollRectNode && this._scrollRectNode._parent === this)
+			this._scrollRectNode._invalidateGlobalTreeState();
 	}
 
 	public getMatrix3D(): Matrix3D {
-		const outside: boolean = this._outsideGlobalTree();
-		const version: number = outside ? this.partitionNode.partition.globalTransformVersion : 0;
+		let state: number = this._globalTreeState;
+
+		if (state < 0)
+			state = this._updateGlobalTreeState();
+
+		const outside: boolean = state === 1;
 
 		if ((this._hierarchicalPropsDirty & HierarchicalProperty.SCENE_TRANSFORM_POSITION)
-			|| (outside && version !== this._globalTransformVersion)) {
+			|| (outside && this._globalTransformVersion !== this.partitionNode.partition.globalTransformVersion)) {
 			const container: IContainer = this.container;
 
 			this._matrix3D.copyFrom(this.transformDisabled ? ContainerNode._nullTransform.matrix3D : container.transform.matrix3D);
@@ -295,7 +359,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			else if (outside)
 				this._matrix3D.append(this.partitionNode.globalNode.getMatrix3D());
 
-			this._globalTransformVersion = version;
+			this._globalTransformVersion = outside ? this.partitionNode.partition.globalTransformVersion : 0;
 			this._positionDirty = true;
 			this._inverseMatrix3DDirty = true;
 
@@ -665,6 +729,9 @@ export class ContainerNode extends AbstractionBase implements INode {
 	public init(container: IContainer, partitionNode: PartitionNode) {
 		super.init(container, partitionNode, true);
 
+		this._globalTreeState = -1;
+		this._globalTreeSubtreeCached = false;
+
 		container._initNode(this);
 
 		container._containerNodes[partitionNode.id] = this;
@@ -764,6 +831,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this._pickObjectNode = null;
 		}
 
+		this._invalidateGlobalTreeState();
 		this._childNodes.length = 0;
 		this._numChildNodes = 0;
 
@@ -1127,6 +1195,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 			this.clear();
 
 		this._parent = parent;
+		this._invalidateGlobalTreeState();
 
 		this.invalidateHierarchicalProperty(HierarchicalProperty.ALL);
 	}
