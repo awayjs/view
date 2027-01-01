@@ -485,13 +485,8 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		const node: ContainerNode = globalNode.getNode(mask);
 
-		let ancestor: IContainer = mask;
-
-		// Unregister the chain so later moves do not update it.
-		while (ancestor) {
-			delete ancestor._containerNodes[globalNode.id];
-			ancestor = ancestor.parent;
-		}
+		// The chain stays registered, so later moves of the mask or its
+		// ancestors recompose it and invalidate the owners' caches.
 
 		return node;
 	}
