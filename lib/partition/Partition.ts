@@ -25,9 +25,6 @@ export class Partition implements IAbstractionPool {
 
 	public readonly globalNode: ContainerNode;
 
-	// Bumped when the global node's transform changes.
-	public globalTransformVersion: number = 0;
-
 	constructor(global: IContainer) {
 		this.id = UUID.Next();
 		this.abstractions = new AbstractionSet(this);
