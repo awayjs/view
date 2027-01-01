@@ -514,14 +514,14 @@ export class BoundsPicker extends AbstractionBase implements IPartitionTraverser
 	}
 
 	public onClear(): void {
-		super.onClear();
-
 		for (const key in this._boundingVolumePools)
 			this._boundingVolumePools[key].abstractions.forEach((boundingVolume: BoundingVolumeBase) => boundingVolume.onClear());
 
 		this._boundingVolumePools = null;
 
 		this._boundsPickers.length = 0;
+
+		super.onClear();
 		// this._orientedBoxBoundsDirty[0] = true;
 		// this._orientedBoxBoundsDirty[1] = true;
 		// this._orientedSphereBoundsDirty[0] = true;

@@ -1,4 +1,4 @@
-import { Plane3D, Vector3D, AbstractMethodError, AbstractionBase, TransformEvent } from '@awayjs/core';
+import { Plane3D, Vector3D, AbstractMethodError, AbstractionBase, Transform, TransformEvent } from '@awayjs/core';
 
 import { BoundingVolumePool } from './BoundingVolumePool';
 import { ContainerNodeEvent } from '../events/ContainerNodeEvent';
@@ -6,6 +6,8 @@ import { INode } from '../partition/INode';
 
 export class BoundingVolumeBase extends AbstractionBase {
 	private _onInvalidateMatrix3DDelegate: (event: TransformEvent) => void;
+	private _transforms: Transform[] = [];
+	private _targetListened: boolean = false;
 
 	protected _strokeFlag: boolean;
 	protected _fastFlag: boolean;
@@ -18,14 +20,20 @@ export class BoundingVolumeBase extends AbstractionBase {
 		this._strokeFlag = pool.strokeFlag;
 		this._fastFlag = pool.fastFlag;
 
-		this._onInvalidateMatrix3DDelegate = (event: TransformEvent) => this._onInvalidateMatrix3D(event);
+		if (!this._onInvalidateMatrix3DDelegate)
+			this._onInvalidateMatrix3DDelegate = (event: TransformEvent) => this._onInvalidateMatrix3D(event);
+
+		this._transforms.length = 0;
+		this._targetListened = false;
 
 		if (targetCoordinateSpace != picker.node) {
 			let targetEntity: INode = picker.node;
 
 			while (targetEntity && targetEntity != targetCoordinateSpace) {
-				targetEntity.container.transform.addEventListener(TransformEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
-				targetEntity.container.transform.addEventListener(TransformEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
+				const transform: Transform = targetEntity.container.transform;
+				transform.addEventListener(TransformEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
+				transform.addEventListener(TransformEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
+				this._transforms.push(transform);
 				targetEntity = targetEntity.parent;
 			}
 
@@ -33,8 +41,8 @@ export class BoundingVolumeBase extends AbstractionBase {
 			if (!targetEntity) {
 				targetCoordinateSpace.addEventListener(ContainerNodeEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
 				targetCoordinateSpace.addEventListener(ContainerNodeEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
+				this._targetListened = true;
 			}
-
 		}
 	}
 
@@ -43,23 +51,22 @@ export class BoundingVolumeBase extends AbstractionBase {
 	}
 
 	public onClear(): void {
-		const targetCoordinateSpace: INode = <INode> this._asset;
-		const picker = (<BoundingVolumePool> this._pool).picker;
+		const transforms: Transform[] = this._transforms;
+		const len: number = transforms.length;
 
-		if (picker && targetCoordinateSpace != picker.node) {
-			let targetEntity: INode = picker.node;
+		for (let i: number = 0; i < len; i++) {
+			transforms[i].removeEventListener(TransformEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
+			transforms[i].removeEventListener(TransformEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
+		}
+		transforms.length = 0;
 
-			while (targetEntity && targetEntity != targetCoordinateSpace) {
-				targetEntity.container?.transform.removeEventListener(TransformEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
-				targetEntity.container?.transform.removeEventListener(TransformEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
-				targetEntity = targetEntity.parent;
-			}
-
-			//case when targetCoordinateSpace is not part of the same displaylist ancestry
-			if (!targetEntity) {
+		if (this._targetListened) {
+			const targetCoordinateSpace: INode = <INode> this._asset;
+			if (targetCoordinateSpace) {
 				targetCoordinateSpace.removeEventListener(ContainerNodeEvent.INVALIDATE_MATRIX3D, this._onInvalidateMatrix3DDelegate);
 				targetCoordinateSpace.removeEventListener(ContainerNodeEvent.INVALIDATE_POSITION, this._onInvalidateMatrix3DDelegate);
 			}
+			this._targetListened = false;
 		}
 
 		super.onClear();
