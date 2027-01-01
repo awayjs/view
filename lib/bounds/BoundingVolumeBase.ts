@@ -13,15 +13,18 @@ export class BoundingVolumeBase extends AbstractionBase {
 	protected _fastFlag: boolean;
 	//protected _boundsPrimitive:Sprite;
 
+	constructor() {
+		super();
+
+		this._onInvalidateMatrix3DDelegate = (event: TransformEvent) => this._onInvalidateMatrix3D(event);
+	}
+
 	public init(targetCoordinateSpace: INode, pool: BoundingVolumePool): void {
 		super.init(targetCoordinateSpace, pool);
 
 		const picker = pool.picker;
 		this._strokeFlag = pool.strokeFlag;
 		this._fastFlag = pool.fastFlag;
-
-		if (!this._onInvalidateMatrix3DDelegate)
-			this._onInvalidateMatrix3DDelegate = (event: TransformEvent) => this._onInvalidateMatrix3D(event);
 
 		this._transforms.length = 0;
 		this._targetListened = false;
