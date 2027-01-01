@@ -25,6 +25,9 @@ export class Partition implements IAbstractionPool {
 
 	public readonly globalNode: ContainerNode;
 
+	// Node that adopts parentless tops in this hierarchy, if set.
+	public adopter: ContainerNode;
+
 	constructor(global: IContainer) {
 		this.id = UUID.Next();
 		this.abstractions = new AbstractionSet(this);

@@ -66,7 +66,15 @@ export class PartitionNode extends AbstractionBase implements IAbstractionPool {
 	}
 
 	public getNode(container: IContainer): ContainerNode {
-		return this.abstractions.getAbstraction<ContainerNode>(container);
+		const node: ContainerNode = this.abstractions.getAbstraction<ContainerNode>(container);
+		const adopter: ContainerNode = this.partition.adopter;
+
+		// Parentless tops adopt the adopter node, so they share its transform.
+		if (adopter && !node.parent && !container.parent && node !== adopter
+			&& node !== this.globalNode && this === this.globalNode.partitionNode)
+			node.setParent(adopter);
+
+		return node;
 	}
 
 }
