@@ -779,7 +779,7 @@ export class ContainerNode extends AbstractionBase implements INode {
 		// Drop the local tree so the next getLocalNode builds a fresh one.
 		this.clearLocalNode();
 
-		for (let i: number = 0; i < this._numChildNodes; i++)
+		for (let i: number = this._numChildNodes - 1; i >= 0; i--)
 			this._childNodes[i].clear();
 
 		if (this._pickObject)
