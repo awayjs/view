@@ -485,9 +485,6 @@ export class ContainerNode extends AbstractionBase implements INode {
 
 		const node: ContainerNode = globalNode.getNode(mask);
 
-		// The chain stays registered, so later moves of the mask or its
-		// ancestors recompose it and invalidate the owners' caches.
-
 		return node;
 	}
 
